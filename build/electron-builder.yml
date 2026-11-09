@@ -1,0 +1,22 @@
+# Phase 0 스파이크 + 이후 실제 빌드가 공유하는 electron-builder 설정.
+# 핵심: rebrowser-playwright-core는 런타임에 자기 driver/ 서브폴더를 상대경로로 참조한다.
+# ASAR(기본 패키징 포맷) 안에 있으면 이 경로 해석이 깨질 수 있어서 asarUnpack으로 뺀다.
+# (SPEC.md 5절 — 이게 Phase 0가 검증하려는 핵심 리스크다.)
+appId: com.korailmacro.window
+productName: korail-macro-window
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - main.js
+  - scripts/**/*
+  - node_modules/**/*
+  - package.json
+
+asarUnpack:
+  - node_modules/rebrowser-playwright-core/**/*
+
+win:
+  target: nsis

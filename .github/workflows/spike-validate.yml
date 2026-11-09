@@ -1,0 +1,42 @@
+name: Phase 0 - packaging spike validation
+
+on:
+  workflow_dispatch:
+
+jobs:
+  spike:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+
+      - run: npm ci
+
+      # windows-latest 이미지에 Chrome이 미리 깔려있다는 가정에 기대지 않고 명시적으로 보장한다.
+      - uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      # --dir: 설치 프로그램(NSIS) 빌드 없이 압축 안 된 폴더만 생성 — 스파이크 반복에 빠르게.
+      - run: npx electron-builder --win --x64 --dir --config build/electron-builder.yml
+
+      - name: Run packaged spike exe
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path dist -Recurse -Filter "korail-macro-window.exe" | Select-Object -First 1
+          if (-not $exe) {
+            Write-Host "::error::패키징된 exe를 dist/ 아래에서 못 찾음"
+            Get-ChildItem -Path dist -Recurse | ForEach-Object { Write-Host $_.FullName }
+            exit 1
+          }
+          Write-Host "실행: $($exe.FullName)"
+          & $exe.FullName
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host "::error::스파이크 실패, exit code $code"
+            exit $code
+          }
+          Write-Host "스파이크 성공 (exit code 0)"

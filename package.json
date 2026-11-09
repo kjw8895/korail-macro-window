@@ -1,0 +1,17 @@
+{
+  "name": "korail-macro-window",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KTX 취소표 감시·선점 도구 — Windows exe 버전 (korail-macro의 포팅)",
+  "main": "main.js",
+  "scripts": {
+    "spike": "electron ."
+  },
+  "dependencies": {
+    "rebrowser-playwright-core": "1.64.102"
+  },
+  "devDependencies": {
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0"
+  }
+}
