@@ -11,6 +11,9 @@ directories:
 
 files:
   - main.js
+  - core/**/*
+  - flows/**/*
+  - ui/**/*
   - scripts/**/*
   - node_modules/**/*
   - package.json
