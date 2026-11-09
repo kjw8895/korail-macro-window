@@ -8,20 +8,33 @@
 
 ---
 
-## Phase 0 — 패키징 검증 스파이크 (go/no-go) — 시작 전
+## Phase 0 — 패키징 검증 스파이크 (go/no-go) ✅ 완료 (2026-11-09)
 
-SPEC.md 5절 참고. `scripts/spike/electron-chrome-launch.js`를 Electron + electron-builder로 패키징해서 실제 `windows-latest` GitHub Actions 러너에서 돌려본다.
+SPEC.md 5절 참고. `scripts/spike/electron-chrome-launch.js`를 Electron + electron-builder로 패키징해서 실제 `windows-latest` GitHub Actions 러너에서 돌려봤다.
 
 체크리스트:
-- [ ] 최소 Electron 앱(메인 프로세스에서 스파이크 스크립트만 실행) 작성
-- [ ] `build/electron-builder.yml` 작성, `asarUnpack`에 `rebrowser-playwright-core` 포함
-- [ ] `.github/workflows/build-windows.yml` 최소 버전(체크아웃→빌드→아티팩트 업로드만) 작성
-- [ ] CI에서 빌드된 exe를 같은 러너에서 1회 실행
-- [ ] `driver/` 경로 참조 에러 없음 확인
-- [ ] `channel:'chrome'`으로 실제 Chrome 구동 확인
-- [ ] `korail.com/ticket/main` 로드 시 `CODE:-8003`/`CODE:-4003` 없음 확인
+- [x] 최소 Electron 앱(메인 프로세스에서 스파이크 스크립트만 실행) 작성 — `main.js`
+- [x] `build/electron-builder.yml` 작성, `asarUnpack`에 `rebrowser-playwright-core` 포함
+- [x] `.github/workflows/spike-validate.yml` 작성 (체크아웃 → Chrome 보장 → `--dir` 패키징 → 실행)
+- [x] CI에서 빌드된 exe를 같은 러너에서 1회 실행
+- [x] `driver/` 경로 참조 에러 없음 확인
+- [x] `channel:'chrome'`으로 실제 Chrome 구동 확인
+- [x] `korail.com/ticket/main` 로드 시 `CODE:-8003`/`CODE:-4003` 없음 확인
 
-**게이트: 이 체크리스트가 전부 통과하기 전까지 Phase 1로 넘어가지 않는다.**
+**실측 결과** (저장소: [kjw8895/korail-macro-window](https://github.com/kjw8895/korail-macro-window), run [42630063515](https://github.com/kjw8895/korail-macro-window/actions/runs/42630063515)):
+
+```
+실행: D:\a\korail-macro-window\korail-macro-window\dist\win-unpacked\korail-macro-window.exe
+[spike] 시작
+[spike] 성공 — 차단 없이 페이지 로드됨
+exit code: 0
+```
+
+약 19초 소요 (프로세스 시작 → Chrome 구동 → korail.com 로드 → 3초 대기 → 종료). `driver/` 경로 문제, 차단 없음 — **게이트 통과, core/ 포팅 시작 가능.**
+
+**버그 발견/수정 기록:** 첫 실행(run [42629738062](https://github.com/kjw8895/korail-macro-window/actions/runs/42629738062))에서 워크플로 자체의 버그를 발견했다 — PowerShell `& $exe.FullName`은 Electron 같은 GUI 서브시스템 exe를 제대로 기다리지 않는다(콘솔 앱 기준으로 동작). 그 결과 Electron이 "[spike] 시작"도 찍기 전에 스크립트가 먼저 끝나버렸고, `$LASTEXITCODE`가 `$null`이라 `-ne 0` 비교가 참이 돼서 가짜 실패 어노테이션(exit code 값 없이)이 떴다 — 잡 자체는 초록불이었지만 실제로는 스파이크 결과를 확인하지 못한 상태였다. `Start-Process -Wait -PassThru`로 교체해서 해결 (`.github/workflows/spike-validate.yml`). **교훈: PowerShell에서 GUI(Win32) exe를 실행/대기할 땐 `&`가 아니라 항상 `Start-Process -Wait`를 쓸 것** — 나중에 실제 Electron 앱을 CI에서 구동할 때도 같은 함정이 반복될 수 있다.
+
+**게이트 통과 — Phase 1로 진행 가능.**
 
 ---
 
