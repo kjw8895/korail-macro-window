@@ -1,0 +1,87 @@
+const { parseResults } = require('./search');
+const selectors = require('./selectors');
+
+class PollBlockedError extends Error {}
+class SessionExpiredError extends Error {}
+class TrainNotFoundError extends Error {}
+
+// 렌더링(reload~파싱)이 보통 몇 초씩 걸려서 그 자체가 자연스러운 간격이 되지만, 어쩌다
+// 렌더링이 비정상적으로 빨리 끝나는 경우(캐시 히트 등)에 간격이 1초 미만으로 떨어지는 걸
+// 막기 위한 최소 바닥값. 사람이 새로고침해도 이보다 빠르게는 못 낸다. 사용자 입력 아님 — 고정값.
+const MIN_INTERVAL_SEC = 1;
+
+// 렌더링 후 추가로 기다릴 시간 = max(0, 바닥값 - 렌더링시간) + 지터.
+// 지터는 렌더링/바닥값 비교와 분리해서 항상 그대로 더한다 — 렌더링이 바닥값보다 오래 걸려도
+// 지터가 줄어들지 않는다 (렌더링 2초 고정 + 지터 2초 입력 시 총 소요시간은 2~4초가 된다).
+function extraWaitMs(renderMs, jitterSec) {
+  const floorMs = MIN_INTERVAL_SEC * 1000;
+  const jitterMs = jitterSec > 0 ? Math.random() * jitterSec * 1000 : 0;
+  return Math.max(0, floorMs - renderMs) + jitterMs;
+}
+
+async function checkBlockedOrExpired(page) {
+  const state = await page
+    .evaluate((pattern) => {
+      const text = document.body.innerText;
+      return {
+        blocked: new RegExp(pattern).test(text),
+        loginRequired: /로그인이 필요|다시 로그인/.test(text),
+      };
+    }, selectors.blockedTextPattern.source)
+    .catch(() => ({ blocked: false, loginRequired: false }));
+
+  if (state.blocked) throw new PollBlockedError('폴링 중 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  if (state.loginRequired || page.url().includes('/ticket/login')) {
+    throw new SessionExpiredError('세션이 만료되어 재로그인이 필요합니다.');
+  }
+}
+
+// page.reload()가 직전 조회 조건(역/날짜/KTX 필터)을 그대로 유지한다는 걸 실측으로 확인함
+// (probe/48) — 매번 폼을 다시 채우지 않고 새로고침만으로 재조회한다.
+//
+// 안전장치: maxAttempts/maxDurationMs 기본값은 SPEC.md에 명시되지 않아 폭주 방지용으로
+// 보수적인 값을 하드코딩했다 (PLAN.md 리스크 항목 참고). 필요하면 호출 시 넉넉하게 올릴 것.
+async function pollUntilAvailable(page, { trainNumber, seatLabel }, options = {}) {
+  const {
+    jitterSec = 0,
+    maxAttempts = 100000,
+    maxDurationMs = 6 * 60 * 60 * 1000, // 6시간
+    onAttempt = () => {},
+  } = options;
+
+  const startedAt = Date.now();
+  let attempt = 0;
+
+  for (;;) {
+    attempt += 1;
+    if (attempt > maxAttempts) throw new Error(`최대 시도 횟수(${maxAttempts})를 초과했습니다.`);
+    if (Date.now() - startedAt > maxDurationMs) throw new Error('최대 실행 시간(6시간)을 초과했습니다.');
+
+    const cycleStartedAt = Date.now();
+    await page.reload({ waitUntil: 'networkidle', timeout: 60000 });
+    await checkBlockedOrExpired(page);
+
+    const trains = await parseResults(page);
+    const renderMs = Date.now() - cycleStartedAt;
+    const target = trains.find((t) => (t.trainNumber || '').trim() === trainNumber.trim());
+
+    if (!target) {
+      throw new TrainNotFoundError(`열차 ${trainNumber}을(를) 결과에서 찾을 수 없습니다 (스케줄 변경/운행 종료 가능).`);
+    }
+
+    const seat = target.seats.find((s) => (!seatLabel || s.label.startsWith(seatLabel)) && s.available);
+    if (seat) {
+      onAttempt({ attempt, status: 'found', at: new Date(), seat, renderMs });
+      return { train: target, seat };
+    }
+
+    onAttempt({ attempt, status: 'waiting', at: new Date(), seats: target.seats, renderMs });
+
+    const wait = extraWaitMs(renderMs, jitterSec);
+    if (wait > 0) {
+      await page.waitForTimeout(wait);
+    }
+  }
+}
+
+module.exports = { pollUntilAvailable, PollBlockedError, SessionExpiredError, TrainNotFoundError };

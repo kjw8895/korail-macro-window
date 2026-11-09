@@ -1,0 +1,102 @@
+const selectors = require('./selectors');
+
+async function selectStation(page, which, name) {
+  const trigger = which === 'start' ? selectors.stationStartTrigger : selectors.stationEndTrigger;
+  await page.locator(trigger).first().click();
+  await page.waitForTimeout(500);
+
+  const dialog = page.locator('[role="dialog"]');
+  const quick = dialog.locator('button, a').filter({ hasText: name });
+  if ((await quick.count()) > 0) {
+    await quick.first().click();
+    return;
+  }
+
+  // 주요역 목록에 없으면 검색으로 폴백
+  const searchInput = dialog.locator(selectors.stationSearchInput);
+  await searchInput.fill(name);
+  await page.waitForTimeout(600);
+  const result = dialog.locator('li, button').filter({ hasText: name }).first();
+  await result.click();
+}
+
+// 최초 로드 시 캘린더에 보통 당월 포함 3개월 정도만 렌더링된다.
+// 그보다 먼 날짜는 "Next" 네비게이션이 필요한데 아직 미구현 — 필요해지면 추가할 것.
+async function setDateTime(page, { year, month, day, hour }) {
+  await page.locator(selectors.dateTrigger).click();
+  await page.waitForTimeout(500);
+
+  const monthStr = `${year}. ${String(month).padStart(2, '0')}.`;
+  const monthBlock = page.locator('div.datepicker', { has: page.locator('p.date', { hasText: monthStr }) });
+  if ((await monthBlock.count()) === 0) {
+    throw new Error(`날짜 선택 실패: "${monthStr}" 달력 블록이 화면에 없습니다 (최대 약 3개월 앞까지만 지원).`);
+  }
+
+  const dayLoc = monthBlock.locator('a').filter({ has: page.locator(`span.day:text-is("${day}")`) });
+  if ((await dayLoc.count()) === 0) {
+    throw new Error(`날짜 선택 실패: ${monthStr} ${day}일을 선택할 수 없습니다 (지난 날짜이거나 예매 오픈 전일 수 있음).`);
+  }
+  await dayLoc.first().click();
+  await page.waitForTimeout(300);
+
+  const hourStr = `${String(hour).padStart(2, '0')}시`;
+  const dialog = page.locator('[role="dialog"]');
+  await dialog.locator('li').filter({ hasText: hourStr }).first().click();
+  await page.waitForTimeout(300);
+
+  await page.locator(selectors.dateApplyButton).click();
+  await page.waitForTimeout(500);
+}
+
+async function submitSearch(page) {
+  await page.locator(selectors.searchButton).first().click();
+  await page.waitForTimeout(3000);
+
+  const blocked = await page
+    .evaluate((pattern) => new RegExp(pattern).test(document.body.innerText), selectors.blockedTextPattern.source)
+    .catch(() => false);
+  if (blocked) throw new Error('조회 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+
+  // 범위를 KTX 계열(KTX/KTX-산천/KTX-청룡)로 좁힌다 — 무궁화/새마을/ITX-청춘은 좌석 구성이
+  // 달라 파싱 규칙이 복잡해진다. :text-is()는 "/" 포함 텍스트에서 안 맞아서 hasText를 쓴다.
+  const ktxFilter = page.locator('button').filter({ hasText: selectors.ktxFilterButtonText });
+  if ((await ktxFilter.count()) > 0) {
+    await ktxFilter.first().click();
+    await page.waitForTimeout(800);
+  }
+}
+
+// DOM 구조는 probe/38~45 실측 기준 (2026-11-09). seats는 항상 [일반실, 특실] 순서라고 가정 —
+// 가격이 없는 price_box는 좌석 종류 라벨(txt_ch)이 없어서 위치로 구분해야 한다.
+// 가격이 없을 때 상태 텍스트(매진/예약대기/입석+좌석 등)를 그대로 읽어서 보여준다 — 클래스별로
+// 분기하지 않고 "가격이 있으면 available, 없으면 상태 텍스트" 한 가지 규칙으로 KTX-산천의
+// 예약대기/입석 같은 변종 상태까지 같이 처리한다.
+async function parseResults(page) {
+  return page.evaluate(
+    ({ rowSelector, seatLabels }) => {
+      const rows = [...document.querySelectorAll(rowSelector)];
+      return rows.map((row) => {
+        const trainTypeEl = row.querySelector('[class*="train_"][class*="_ticket"] .blind');
+        const trainType = trainTypeEl ? trainTypeEl.textContent.trim() : null;
+        const trainNumber = row.querySelector('.num')?.textContent.trim() || null;
+        const routeSpans = [...row.querySelectorAll('h3.txt_bk span')].map((s) => s.textContent.trim());
+        const [from, to, timeRange] = routeSpans;
+        const duration = row.querySelector('.s_txt')?.textContent.replace('소요시간:', '').trim() || null;
+        const seats = [...row.querySelectorAll('.price_box')].map((box, i) => {
+          const label = box.querySelector('.txt_ch')?.textContent.trim() || seatLabels[i] || `좌석${i + 1}`;
+          const priceEl = box.querySelector('.txt_price');
+          if (priceEl) {
+            return { label, available: true, price: priceEl.textContent.trim(), status: null };
+          }
+          const statusParts = [...box.querySelectorAll('.tck_etc_use')].map((e) => e.textContent.trim());
+          const status = statusParts.length ? statusParts.join(' ') : box.querySelector('.inner')?.textContent.trim() || '정보없음';
+          return { label, available: false, price: null, status };
+        });
+        return { trainType, trainNumber, from, to, timeRange, duration, seats };
+      });
+    },
+    { rowSelector: selectors.resultRow, seatLabels: ['일반실', '특실'] }
+  );
+}
+
+module.exports = { selectStation, setDateTime, submitSearch, parseResults };

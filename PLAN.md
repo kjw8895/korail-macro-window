@@ -38,11 +38,24 @@ exit code: 0
 
 ---
 
-## Phase 1 — core/ 포팅 — 시작 전
+## Phase 1 — core/ 포팅 ✅완료 (2026-11-09)
 
-`korail-macro/src/`의 UI-무관 모듈을 `core/`로 포팅한다: `config.js`, `browser.js`, `selectors.js`, `login.js`, `search.js`, `poll.js`, `reserve.js`, `logger.js`(경로를 `app.getPath('userData')` 기준으로 재작성), `notify/desktop.js`(기존 `notify.js` 그대로).
+`korail-macro/src/`의 UI-무관 모듈을 `core/`로 포팅했다.
 
-포팅이지 재작성이 아니다 — 로직을 바꾸지 않는다. 바뀌는 건 로그/자격증명 저장 경로뿐 (SPEC.md 7절).
+**그대로 복사 (로직 변경 없음):** `browser.js`, `selectors.js`, `login.js`, `search.js`, `poll.js`, `reserve.js`(— "결제하기" 미클릭 주석/불변식 그대로 유지됨, 확인함), `notify/desktop.js`(기존 `notify.js`).
+
+**경로만 수정:**
+- `config.js` — `.env` 조회 경로를 `process.cwd()` 암묵 의존 대신 `app.getPath('userData')/.env`로 명시. (검증값 요구 로직은 그대로, 여전히 없으면 throw — 다이얼로그 기반 수집은 Phase 5)
+- `logger.js` — `LOG_DIR`을 `__dirname` 기준(ASAR 안에서 쓰기 불가) 대신 `app.getPath('userData')/logs`로 변경
+
+**신규:** `notify/index.js` (desktop.js 재노출 — 나중 채널 추가용 자리), `scripts/core-smoke-test.js` (core/ 전체를 Electron 메인 프로세스에서 require해보는 회귀 체크 — Phase 0의 `scripts/spike/`와 달리 일회성 아니고 계속 유지).
+
+**검증 결과** (`npx electron scripts/core-smoke-test.js`, 로컬 mac Electron 환경):
+- 9개 모듈(`config`/`browser`/`selectors`/`login`/`search`/`poll`/`reserve`/`logger`/`notify`) 전부 import 에러 없이 로드됨
+- `logger.js`가 실제로 `app.getPath('userData')/logs/*.log`에 파일을 씀 (경로 수정이 실제로 동작하는지까지 확인, 단순 구문 체크 아님)
+- `config.js`가 `app.getPath('userData')/.env` 경로를 올바르게 구성함 (더미 env var로 테스트 — 실제 `.env` 파일 기반 로딩은 Phase 5에서 다이얼로그 흐름과 함께 검증)
+
+아직 안 한 것: Windows CI에서의 재검증(지금은 mac에서만) — `app.getPath`는 OS 무관 API라 크게 걱정 안 하지만, Phase 3(Electron 앱 완성) 때 Windows CI로 한 번 더 돌려볼 것.
 
 ---
 
