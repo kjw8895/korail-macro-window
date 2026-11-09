@@ -79,9 +79,22 @@ exit code: 0
 
 ---
 
-## Phase 3 — Electron 어댑터 — 시작 전
+## Phase 3 — Electron 어댑터 ✅ 완료 (2026-11-09)
 
-`ui/electron/`에 main process + renderer(입력 폼) + IPC로 `UIAdapter`를 구현한다. `main.js`에서 `core/` + `flows/` + 이 어댑터를 조립.
+`ui/electron/`에 main process + renderer(입력 폼) + IPC로 `UIAdapter`를 구현했다. `main.js`를 Phase 0 전용 스파이크 부트스트랩에서 실제 앱(core/+flows/+이 어댑터 조립)으로 교체.
+
+**신규 파일:**
+- `ui/electron/adapter.js` — `UIAdapter` 구현. flows/가 호출하면(예: `askRoute()`) `win.webContents.send`로 renderer에 "질문"을 보내고 `ipcMain.once`로 응답을 기다린다. flows/의 각 adapter 호출은 순차적으로 await되므로 채널당 `once` 리스너 하나로 충분함 (동시에 두 질문이 겹치지 않음).
+- `ui/electron/preload.js` — `contextIsolation:true` 환경에서 renderer가 쓸 최소 API(`window.korailAPI`)를 `contextBridge`로 노출. renderer는 electron/node를 직접 못 건드림.
+- `ui/electron/renderer/index.html`, `renderer/app.js` — 입력 폼(출발/도착/날짜/기준시각), 열차 목록+선택, 좌석종류, 지터, 진행상황 로그를 보여주는 단일 페이지.
+- `main.js` 전면 교체 — `BrowserWindow` 생성 → renderer 로드 → `core/login` → `flows/searchFlow` → `flows/pollFlow` 순서로 실행 (korail-macro/src/index.js, 포팅 당시의 scripts/dev-cli.js와 동일한 순서, UI만 Electron adapter로 교체).
+
+**검증 (로그인 없이, mac 로컬 Electron 환경 — 실제 버튼 클릭/실제 IPC 사용, 일회성 스크립트지만 재사용 가능하게 남겨둠):**
+- `scripts/electron-adapter-smoke-test.js`: `askRoute`/`presentResults`/`askTrainChoice`/`askSeatPreference`/`askJitterSeconds`/`reportStatus`/`reportError` 7개 전부 IPC 왕복 확인. 렌더러의 실제 버튼을 `executeJavaScript`로 클릭해서 검증(모의 응답이 아니라 진짜 DOM 이벤트 → preload 브릿지 → ipcRenderer.send 경로).
+- `scripts/electron-full-flow-smoke-test.js`: `flows/searchFlow.js` + 실제 Electron adapter + 실제 renderer를 전부 묶어서 **실사이트**(`korail.com`)까지 검증 — 렌더러 로그 영역에 "선택됨: KTX 145 ..."가 정상 표시됨.
+- **버그 발견/수정**: 테스트 스크립트에서 `executeJavaScript`로 `ipcRenderer.on(...)`의 반환값(직렬화 불가능한 네이티브 객체)을 그대로 리턴하면 "An object could not be cloned." 에러가 남 — `executeJavaScript`로 실행하는 스크립트는 항상 직렬화 가능한 값(또는 `undefined`)으로 끝나야 함. **프로덕션 코드(`ui/electron/*`) 버그 아님**, 테스트 하네스에서만 발생하는 함정이라 기록만 해둠.
+
+아직 안 한 것: 로그인 포함 전체 end-to-end(검색→폴링→선점)는 Electron 환경에서 아직 재검증 안 함 — Phase 2에서 이미 flows/pollFlow.js 로직 자체는 검증됐고 Phase 3는 어댑터 배선만 새로 확인했으므로 낮은 리스크로 판단. electron-builder로 패키징한 뒤 Windows CI에서의 재검증도 아직 안 함 (Phase 0에서 최소 스파이크로만 패키징 자체는 확인됨) — 실사용 전에 한 번은 묶어서 돌려볼 것.
 
 ---
 

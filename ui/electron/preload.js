@@ -1,0 +1,21 @@
+// contextIsolation:true 환경에서 renderer가 쓸 수 있는 최소 API만 노출한다.
+// renderer는 node/electron을 직접 require할 수 없고, 이 브릿지를 통해서만 IPC를 쓴다.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('korailAPI', {
+  onRouteAsk: (cb) => ipcRenderer.on('route:ask', () => cb()),
+  submitRoute: (data) => ipcRenderer.send('route:submit', data),
+
+  onResultsPresent: (cb) => ipcRenderer.on('results:present', (_e, trains) => cb(trains)),
+  onTrainChoiceAsk: (cb) => ipcRenderer.on('train-choice:ask', (_e, trains) => cb(trains)),
+  submitTrainChoice: (idx) => ipcRenderer.send('train-choice:submit', idx),
+
+  onSeatPreferenceAsk: (cb) => ipcRenderer.on('seat-preference:ask', () => cb()),
+  submitSeatPreference: (value) => ipcRenderer.send('seat-preference:submit', value),
+
+  onJitterAsk: (cb) => ipcRenderer.on('jitter:ask', () => cb()),
+  submitJitter: (value) => ipcRenderer.send('jitter:submit', value),
+
+  onStatus: (cb) => ipcRenderer.on('status:report', (_e, line) => cb(line)),
+  onError: (cb) => ipcRenderer.on('error:report', (_e, line) => cb(line)),
+});

@@ -1,0 +1,90 @@
+// 렌더러 측 로직. window.korailAPI는 preload.js가 contextBridge로 노출한 것만 쓴다
+// (node/electron 직접 접근 없음).
+
+function appendLog(line, isError) {
+  const out = document.getElementById('log-output');
+  const span = document.createElement('div');
+  if (isError) span.className = 'err';
+  span.textContent = line;
+  out.appendChild(span);
+  out.scrollTop = out.scrollHeight;
+}
+
+function formatTrain(t) {
+  const seatText = t.seats.map((s) => `${s.label} ${s.available ? s.price : s.status}`).join(' | ');
+  return `${t.trainType} ${t.trainNumber}  ${t.from}→${t.to} ${t.timeRange}  (${t.duration})  ${seatText}`;
+}
+
+// --- 출발/도착/날짜/기준시각 입력 ---
+window.korailAPI.onRouteAsk(() => {
+  document.getElementById('route-form').hidden = false;
+});
+
+document.getElementById('route-submit').addEventListener('click', () => {
+  const from = document.getElementById('route-from').value.trim();
+  const to = document.getElementById('route-to').value.trim();
+  const dateStr = document.getElementById('route-date').value; // YYYY-MM-DD (input type=date)
+  const hour = parseInt(document.getElementById('route-hour').value, 10);
+  const [year, month, day] = dateStr.split('-').map((v) => parseInt(v, 10));
+
+  document.getElementById('route-form').hidden = true;
+  window.korailAPI.submitRoute({ from, to, year, month, day, hour });
+});
+
+// --- 조회 결과 표시 + 선택 ---
+let currentTrains = [];
+
+window.korailAPI.onResultsPresent((trains) => {
+  currentTrains = trains;
+  const list = document.getElementById('results-list');
+  list.innerHTML = '';
+  trains.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'train-row';
+    const label = document.createElement('span');
+    label.textContent = formatTrain(t);
+    const btn = document.createElement('button');
+    btn.textContent = '선택';
+    btn.dataset.index = String(i);
+    row.appendChild(label);
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
+});
+
+window.korailAPI.onTrainChoiceAsk(() => {
+  document.getElementById('results-section').hidden = false;
+});
+
+document.getElementById('results-list').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-index]');
+  if (!btn) return;
+  document.getElementById('results-section').hidden = true;
+  window.korailAPI.submitTrainChoice(parseInt(btn.dataset.index, 10));
+});
+
+// --- 좌석 종류 ---
+window.korailAPI.onSeatPreferenceAsk(() => {
+  document.getElementById('seat-pref-section').hidden = false;
+});
+
+document.getElementById('seat-submit').addEventListener('click', () => {
+  const checked = document.querySelector('input[name="seat"]:checked');
+  document.getElementById('seat-pref-section').hidden = true;
+  window.korailAPI.submitSeatPreference(checked ? checked.value : '');
+});
+
+// --- 지터 ---
+window.korailAPI.onJitterAsk(() => {
+  document.getElementById('jitter-section').hidden = false;
+});
+
+document.getElementById('jitter-submit').addEventListener('click', () => {
+  const val = parseInt(document.getElementById('jitter-input').value, 10) || 0;
+  document.getElementById('jitter-section').hidden = true;
+  window.korailAPI.submitJitter(val);
+});
+
+// --- 상태/에러 로그 ---
+window.korailAPI.onStatus((line) => appendLog(line, false));
+window.korailAPI.onError((line) => appendLog(line, true));
