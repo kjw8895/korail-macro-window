@@ -1,0 +1,56 @@
+name: Build and release Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write # 태그 릴리스에 아티팩트를 첨부하려면 필요
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.18.0"
+
+      - run: npm ci
+
+      # NSIS 설치 프로그램 실제 빌드 (Phase 0의 spike-validate.yml은 --dir로 빠르게만 확인함).
+      - run: npx electron-builder --win --x64 --config build/electron-builder.yml
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path dist -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            Write-Host "::error::빌드 산출물(exe)을 dist/ 아래에서 못 찾음"
+            Get-ChildItem -Path dist -Recurse | ForEach-Object { Write-Host $_.FullName }
+            exit 1
+          }
+          $sizeMb = [math]::Round($installer.Length / 1MB, 1)
+          Write-Host "빌드 산출물: $($installer.FullName) ($sizeMb MB)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: korail-macro-window-windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+      # 태그(v*.*.*) push일 때만 GitHub Release를 만들고 exe를 첨부한다.
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $installer = Get-ChildItem -Path dist -Filter "*.exe" | Select-Object -First 1
+          gh release create "$env:GITHUB_REF_NAME" $installer.FullName `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --title "$env:GITHUB_REF_NAME" `
+            --generate-notes

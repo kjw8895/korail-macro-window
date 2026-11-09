@@ -7,7 +7,8 @@
   "scripts": {
     "spike": "electron .",
     "smoke": "electron scripts/core-smoke-test.js",
-    "dev-cli": "electron scripts/dev-cli.js"
+    "dev-cli": "electron scripts/dev-cli.js",
+    "build:win": "electron-builder --win --x64 --config build/electron-builder.yml"
   },
   "dependencies": {
     "dotenv": "18.0.10",
