@@ -5,7 +5,9 @@
   "description": "KTX 취소표 감시·선점 도구 — Windows exe 버전 (korail-macro의 포팅)",
   "main": "main.js",
   "scripts": {
-    "spike": "electron ."
+    "spike": "electron .",
+    "smoke": "electron scripts/core-smoke-test.js",
+    "dev-cli": "electron scripts/dev-cli.js"
   },
   "dependencies": {
     "dotenv": "18.0.10",

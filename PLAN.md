@@ -59,9 +59,23 @@ exit code: 0
 
 ---
 
-## Phase 2 — flows/ 리팩터링 (UIAdapter 도입) — 시작 전
+## Phase 2 — flows/ 리팩터링 (UIAdapter 도입) ✅ 완료 (2026-11-09)
 
-`searchFlow.js`/`pollFlow.js`에서 `ask()`/`log()`/`console` 호출을 전부 제거하고 `UIAdapter` 파라미터로 받게 고친다 (SPEC.md 4절의 인터페이스). `ui/adapter.js`에 계약을 문서화하고, `ui/cli-adapter.js`(readline, 디버깅용)부터 구현해서 Electron 없이 `flows/`가 정상 동작하는지 먼저 확인한다.
+`searchFlow.js`/`pollFlow.js`에서 `ask()`/`log()`/`console` 호출을 전부 제거하고 `UIAdapter` 파라미터로 받게 고쳤다 (SPEC.md 4절의 인터페이스). 오케스트레이션 로직 자체(좌석 매칭, 에러 분기, 배너 포맷)는 원본과 동일 — 입력/출력 호출부만 `adapter.*`로 치환.
+
+**신규/변경:**
+- `ui/adapter.js` — `UIAdapter` 계약을 JSDoc typedef로 문서화 (구현 없음)
+- `ui/readline-prompt.js` — `korail-macro/src/prompt.js` 그대로 포팅 (readline 공유 인터페이스)
+- `ui/cli-adapter.js` — `UIAdapter`의 readline 구현. `formatTrain`, 날짜/시간 파싱·검증 로직을 원본 `searchFlow.js`/`pollFlow.js`에서 그대로 옮겨옴
+- `flows/searchFlow.js`, `flows/pollFlow.js` — `adapter` 파라미터를 받도록 리팩터링. `notifyUrgent`는 UIAdapter에 안 넣음(UI별로 달라질 게 없는 OS 레벨 알림이라 SPEC.md 설계 그대로 core/notify 직접 사용)
+- `scripts/dev-cli.js` — core/+flows/+ui/cli-adapter를 묶은 터미널 디버깅용 진입점 (`npm run dev-cli`). Phase 3에서 `main.js`가 Electron 어댑터로 교체된 뒤에도 유지.
+
+**검증 결과** (로그인 없이, 모의 adapter로 readline을 거치지 않고 직접 테스트 — CLAUDE.md의 "자동화 테스트는 readline 안 거치고 함수 직접 호출" 패턴 그대로):
+- `scripts/flow-smoke-test.js`: `runInteractiveSearch`가 실제 사이트에서 10건 조회 → 선택 → `adapter.reportStatus` 호출까지 전부 정상 (`npm run`에 등록 안 함, 일회성이었지만 재사용 가능하게 남겨둠)
+- `scripts/pollflow-smoke-test.js`: 매진 열차로 `runPollFlow` 실행 — 폴링이 렌더링시간+지터 간격(약 2초)으로 4회 정상 반복, `adapter.reportStatus`/`reportError` 둘 다 올바른 시점에 호출됨 (브라우저 강제 종료 시 에러도 adapter로 제대로 전달됨 — 에러 경로까지 확인)
+- `reserveSeat()`(로그인 필요)까지는 의도적으로 안 감 — core/reserve.js 자체는 Phase 1에서 import만 확인했고 Phase 4(원본 프로젝트 기준)에서 이미 실좌석으로 검증됐던 로직을 그대로 옮긴 것이라 재검증 범위에서 제외
+
+아직 안 한 것: 실제 로그인 + 예매까지 가는 end-to-end는 Phase 3(Electron 어댑터 완성) 이후, 실사용 UI가 준비됐을 때 한 번에 검증.
 
 ---
 
