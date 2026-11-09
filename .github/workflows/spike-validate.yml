@@ -21,7 +21,8 @@ jobs:
           chrome-version: stable
 
       # --dir: 설치 프로그램(NSIS) 빌드 없이 압축 안 된 폴더만 생성 — 스파이크 반복에 빠르게.
-      - run: npx electron-builder --win --x64 --dir --config build/electron-builder.yml
+      # --publish never: CI 자동 퍼블리시 비활성화 (build-windows.yml에서 실제로 겪은 문제, 동일하게 방지).
+      - run: npx electron-builder --win --x64 --dir --publish never --config build/electron-builder.yml
 
       - name: Run packaged spike exe
         shell: pwsh

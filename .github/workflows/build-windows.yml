@@ -22,7 +22,10 @@ jobs:
       - run: npm ci
 
       # NSIS 설치 프로그램 실제 빌드 (Phase 0의 spike-validate.yml은 --dir로 빠르게만 확인함).
-      - run: npx electron-builder --win --x64 --config build/electron-builder.yml
+      # --publish never: electron-builder가 CI를 감지하면 자기 퍼블리시 기능을 암묵적으로 켜는데,
+      # 릴리스 첨부는 아래 "Attach to GitHub Release" 스텝에서 직접 하므로 꺼야 한다
+      # (안 끄면 GH_TOKEN 없다고 빌드 자체가 실패함 — 실제로 한 번 겪음).
+      - run: npx electron-builder --win --x64 --publish never --config build/electron-builder.yml
 
       - name: Verify build output
         shell: pwsh
