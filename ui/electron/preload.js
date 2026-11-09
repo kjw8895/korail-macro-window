@@ -3,6 +3,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('korailAPI', {
+  // Phase 5: 저장된 자격증명이 없을 때만 최초 1회 뜸 (UIAdapter 계약엔 없음 — main.js가 로그인 전에 직접 처리).
+  onCredentialsAsk: (cb) => ipcRenderer.on('credentials:ask', () => cb()),
+  submitCredentials: (data) => ipcRenderer.send('credentials:submit', data),
+
   onRouteAsk: (cb) => ipcRenderer.on('route:ask', () => cb()),
   submitRoute: (data) => ipcRenderer.send('route:submit', data),
 

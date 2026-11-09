@@ -1,22 +1,35 @@
-// korail-macro/src/config.js 포팅. 로직(필수 env 검증)은 그대로 — 바뀐 건 .env 위치뿐.
+// Phase 1에선 korail-macro의 .env 기반 config.js를 경로만 바꿔서 포팅했는데, Phase 5에서
+// 전면 교체했다 — 더블클릭 실행하는 exe 사용자에게 ".env 파일을 만드세요"는 말이 안 된다.
+// 대신: 저장된 값이 있으면 그걸 쓰고, 없으면 null을 반환한다 — 최초 1회 수집은
+// ui/electron/adapter.js의 askCredentials()가 다이얼로그로 받아서 saveCredentials()로 저장한다.
 //
-// 원본은 process.cwd()/.env를 암묵적으로 읽는 dotenv 기본 동작에 의존했는데, 더블클릭으로
-// 실행하는 패키징된 exe는 cwd가 "시작 위치" 설정에 따라 달라져서 신뢰할 수 없다
-// (SPEC.md 7절). app.getPath('userData') 기준 고정 경로로 바꾼다.
-//
-// TODO(Phase 5): 지금은 여전히 .env 파일이 있어야 하고 없으면 그냥 throw한다 — 최초 실행
-// 다이얼로그로 입력받아 저장하는 방식으로 교체 예정 (SPEC.md 7절). 지금은 포팅만, 재작성 아님.
+// 평문 JSON 저장이다 (SPEC.md 7절 — DPAPI 암호화는 나중 과제로 명시적으로 미룸).
+const fs = require('node:fs');
 const path = require('node:path');
 const { app } = require('electron');
-require('dotenv').config({ path: path.join(app.getPath('userData'), '.env') });
 
-function required(name) {
-  const v = process.env[name];
-  if (!v) throw new Error(`.env에 ${name}이 없습니다. (${app.getPath('userData')}/.env)`);
-  return v;
+function credentialsFilePath() {
+  return path.join(app.getPath('userData'), 'credentials.json');
 }
 
-module.exports = {
-  KORAIL_ID: required('KORAIL_ID'),
-  KORAIL_PW: required('KORAIL_PW'),
-};
+function readSavedCredentials() {
+  try {
+    const raw = fs.readFileSync(credentialsFilePath(), 'utf8');
+    const data = JSON.parse(raw);
+    if (data && data.KORAIL_ID && data.KORAIL_PW) return data;
+  } catch (err) {
+    // 파일이 없거나(ENOENT) 깨졌으면 "저장된 값 없음"으로 취급 — 다이얼로그로 다시 받는다.
+  }
+  return null;
+}
+
+function saveCredentials({ KORAIL_ID, KORAIL_PW }) {
+  const dir = app.getPath('userData');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(credentialsFilePath(), JSON.stringify({ KORAIL_ID, KORAIL_PW }), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+}
+
+module.exports = { readSavedCredentials, saveCredentials, credentialsFilePath };

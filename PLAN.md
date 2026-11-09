@@ -113,9 +113,30 @@ SPEC.md 6절의 워크플로를 완성형으로 작성했다: `.github/workflows
 
 ---
 
-## Phase 5 — 최초 실행 UX — 시작 전
+## Phase 5 — 최초 실행 UX ✅ 완료 (2026-11-09)
 
-자격증명 입력 다이얼로그(최초 1회) + `%APPDATA%` 저장, Chrome 미설치 감지 및 안내.
+자격증명 입력 다이얼로그(최초 1회) + 저장, Chrome 미설치 감지 및 안내.
+
+**`core/config.js` 전면 교체** (Phase 1의 `.env` 기반 포팅을 대체 — 더블클릭 실행하는 exe 사용자한테 ".env 파일 만드세요"는 말이 안 됨):
+- `readSavedCredentials()` / `saveCredentials()` — `app.getPath('userData')/credentials.json`에 평문 JSON으로 저장 (SPEC.md 7절 — DPAPI 암호화는 나중 과제로 명시적으로 미룸). 파일 없거나 깨졌으면 `null` 반환 (throw 안 함 — Phase 1 때와 반대).
+- dotenv 의존성 완전히 제거함 (더 이상 아무도 안 씀).
+
+**자격증명 다이얼로그 (UIAdapter 계약 밖에 별도로 구현):**
+- `ui/electron/adapter.js`에 `askCredentials(win)` 추가 — 검색/폴링과 무관한 1회성 설정 단계라 `UIAdapter` 인터페이스엔 일부러 안 넣음. 기존 `request()` 헬퍼를 모듈 스코프로 끌어올려 재사용.
+- `ui/electron/preload.js`/`renderer/`에 `credentials-section`(아이디/비밀번호 입력) 추가.
+- `main.js`: `readSavedCredentials()`로 먼저 확인 → 없으면 `askCredentials()`로 다이얼로그 띄움 → `saveCredentials()`로 저장 → 로그인 진행.
+- `scripts/dev-cli.js`도 동일 패턴으로 맞춤 (readline으로 1회 물어봄 — cli-adapter는 디버깅용이라 비밀번호가 터미널에 그대로 보이는 건 감수).
+
+**Chrome 미설치 감지** (`core/browser.js`):
+- `launchBrowser()`를 try/catch로 감싸서 Playwright의 원시 에러(`Chromium distribution 'chrome' is not found...` — 번들 소스에서 정확한 포맷 확인함)를 잡아 `ChromeNotFoundError`로 변환, 설치 링크 포함한 친절한 메시지로 재throw. `main.js`/`scripts/dev-cli.js` 둘 다 이 에러를 구분해서 처리.
+- 이 로직 자체는 Phase 1 규칙("core/는 포팅만, 재작성 아님")의 예외 — SPEC.md 7절이 애초에 "포팅 시 반드시 고칠 것"으로 명시한 항목이라 core/browser.js를 직접 수정함.
+
+**검증 (실제 IPC+DOM, 로그인/실제 Chrome 미설치 상황 재현 없이):**
+- `scripts/core-smoke-test.js`에 `config.js` 저장→로드 왕복 체크 추가, 통과 (파일 경로까지 실제로 씀)
+- `scripts/credentials-flow-smoke-test.js`: `askCredentials()` 호출 → 렌더러에 `credentials-section` 표시 확인 → 실제 입력란 채우고 버튼 클릭 → 반환값 검증 → `saveCredentials`/`readSavedCredentials` 왕복까지 전부 통과
+- `ChromeNotFoundError` 정규식(`/Chromium distribution '.*' is not found/i`)을 실제 Playwright 번들 소스(`node_modules/rebrowser-playwright-core/lib/coreBundle.js`)에서 찾은 정확한 에러 템플릿으로 매치 확인 — 실제로 Chrome을 지우고 재현하진 않음(이 개발 머신에 Chrome이 꼭 필요해서)
+
+아직 안 한 것: 실제로 Chrome이 없는 Windows 머신에서 `ChromeNotFoundError` 경로 자체를 재현 검증한 적은 없음 — 정규식과 에러 템플릿 소스 확인으로 대체. DPAPI 암호화, 코드서명, 자동업데이트는 SPEC.md 8절에 따라 계속 범위 밖.
 
 ---
 

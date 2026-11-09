@@ -15,6 +15,18 @@ function formatTrain(t) {
   return `${t.trainType} ${t.trainNumber}  ${t.from}→${t.to} ${t.timeRange}  (${t.duration})  ${seatText}`;
 }
 
+// --- 코레일 계정 (최초 1회) ---
+window.korailAPI.onCredentialsAsk(() => {
+  document.getElementById('credentials-section').hidden = false;
+});
+
+document.getElementById('cred-submit').addEventListener('click', () => {
+  const id = document.getElementById('cred-id').value.trim();
+  const pw = document.getElementById('cred-pw').value;
+  document.getElementById('credentials-section').hidden = true;
+  window.korailAPI.submitCredentials({ KORAIL_ID: id, KORAIL_PW: pw });
+});
+
 // --- 출발/도착/날짜/기준시각 입력 ---
 window.korailAPI.onRouteAsk(() => {
   document.getElementById('route-form').hidden = false;

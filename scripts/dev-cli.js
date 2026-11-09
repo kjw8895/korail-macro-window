@@ -7,18 +7,41 @@
 const { app } = require('electron');
 
 app.whenReady().then(async () => {
-  const config = require('../core/config');
-  const { launchBrowser } = require('../core/browser');
+  const { readSavedCredentials, saveCredentials } = require('../core/config');
+  const { launchBrowser, ChromeNotFoundError } = require('../core/browser');
   const { login, LoginBlockedError, LoginFailedError } = require('../core/login');
   const { runInteractiveSearch } = require('../flows/searchFlow');
   const { runPollFlow } = require('../flows/pollFlow');
   const adapter = require('../ui/cli-adapter');
+  const { ask } = require('../ui/readline-prompt');
   const { log, logError } = require('../core/logger');
 
-  const { browser, page } = await launchBrowser();
+  let browser, page;
+  try {
+    ({ browser, page } = await launchBrowser());
+  } catch (err) {
+    if (err instanceof ChromeNotFoundError) {
+      logError(`[browser] ${err.message}`);
+    } else {
+      logError(`[browser] 알 수 없는 오류: ${err.message}`);
+    }
+    app.exit(1);
+    return;
+  }
+
+  // 저장된 자격증명이 없으면 최초 1회 readline으로 물어보고 저장한다 (Electron adapter는
+  // 다이얼로그로 똑같은 걸 함 — 여긴 디버깅용이라 비밀번호가 터미널에 그대로 보임).
+  let creds = readSavedCredentials();
+  if (!creds) {
+    log('[dev-cli] 저장된 코레일 계정이 없습니다. 최초 1회만 입력하면 저장됩니다.');
+    const id = await ask('KORAIL_ID: ');
+    const pw = await ask('KORAIL_PW: ');
+    creds = { KORAIL_ID: id, KORAIL_PW: pw };
+    saveCredentials(creds);
+  }
 
   try {
-    await login(page, { id: config.KORAIL_ID, pw: config.KORAIL_PW });
+    await login(page, { id: creds.KORAIL_ID, pw: creds.KORAIL_PW });
     log('[login] 성공');
   } catch (err) {
     if (err instanceof LoginBlockedError) {
