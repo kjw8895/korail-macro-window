@@ -25,6 +25,7 @@ jobs:
 
       - name: Run packaged spike exe
         shell: pwsh
+        timeout-minutes: 5
         run: |
           $exe = Get-ChildItem -Path dist -Recurse -Filter "korail-macro-window.exe" | Select-Object -First 1
           if (-not $exe) {
@@ -33,8 +34,22 @@ jobs:
             exit 1
           }
           Write-Host "실행: $($exe.FullName)"
-          & $exe.FullName
-          $code = $LASTEXITCODE
+
+          # & 호출 연산자는 Electron 같은 GUI 서브시스템 exe를 제대로 기다리지 않는다
+          # (콘솔 앱 기준으로 동작함) — Start-Process -Wait -PassThru로 명시적으로 기다리고
+          # 진짜 종료 코드를 받는다. 출력은 리다이렉트해서 로그로 남긴다.
+          $stdout = Join-Path $PWD "spike-stdout.log"
+          $stderr = Join-Path $PWD "spike-stderr.log"
+          $proc = Start-Process -FilePath $exe.FullName -Wait -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+          Write-Host "--- stdout ---"
+          if (Test-Path $stdout) { Get-Content $stdout }
+          Write-Host "--- stderr ---"
+          if (Test-Path $stderr) { Get-Content $stderr }
+
+          $code = $proc.ExitCode
+          Write-Host "exit code: $code"
           if ($code -ne 0) {
             Write-Host "::error::스파이크 실패, exit code $code"
             exit $code
