@@ -98,9 +98,18 @@ exit code: 0
 
 ---
 
-## Phase 4 — GitHub Actions 릴리스 워크플로 — 시작 전
+## Phase 4 — GitHub Actions 릴리스 워크플로 ✅ 완료 (2026-11-09)
 
-SPEC.md 6절의 워크플로를 완성형으로 작성: 태그 push 트리거, Release 첨부까지.
+SPEC.md 6절의 워크플로를 완성형으로 작성했다: `.github/workflows/build-windows.yml` — `workflow_dispatch` + `v*.*.*` 태그 push 트리거, NSIS 설치파일 빌드 → 산출물 검증 → 모든 실행에 아티팩트 업로드 → 태그 push일 때만 `gh release create`로 GitHub Release에 첨부.
+
+**버그 발견/수정 (실제 CI에서 겪음):** 첫 실행이 빌드 마지막 단계에서 실패했다 — electron-builder가 CI 환경을 감지하면 **자체 퍼블리시 기능을 암묵적으로 켜는데**(v27에서 사라질 예정인 레거시 동작), 릴리스 첨부는 별도 `gh release create` 스텝에서 직접 하고 있어서 electron-builder 쪽엔 `GH_TOKEN`을 안 줬더니 "GitHub Personal Access Token is not set"으로 빌드 자체가 실패했다. `--publish never`를 추가해서 electron-builder의 자체 퍼블리시를 끄는 것으로 해결 — `spike-validate.yml`에도 동일하게 예방 적용. **교훈: electron-builder를 CI에서 쓸 때 퍼블리시를 직접 관리할 거면 `--publish never`를 명시할 것, 아니면 CI 감지만으로 조용히 퍼블리시를 시도한다.**
+
+**실측 검증 (저장소: [kjw8895/korail-macro-window](https://github.com/kjw8895/korail-macro-window)):**
+- `workflow_dispatch` 1차 실행(run [42635001577](https://github.com/kjw8895/korail-macro-window/actions/runs/42635001577)) — 위 버그로 실패
+- 수정 후 `workflow_dispatch` 재실행(run [42635582981](https://github.com/kjw8895/korail-macro-window/actions/runs/42635582981)) — 성공, NSIS 설치파일 117MB 생성, 아티팩트 업로드 확인, "Attach to GitHub Release" 스텝은 태그가 아니라서 조건대로 정상 스킵
+- 실제 태그 `v0.1.0` push(run [42636038068](https://github.com/kjw8895/korail-macro-window/actions/runs/42636038068)) — 전체 그린, **Release 생성 및 exe 첨부까지 실제로 확인**: https://github.com/kjw8895/korail-macro-window/releases/tag/v0.1.0
+
+아직 안 한 것: 이 v0.1.0은 파이프라인 검증용 — 앱 자체는 Phase 5(자격증명 UX) 전이라 실사용 가능한 빌드는 아님. 코드서명 없음(SPEC.md 8절에서 이미 범위 밖으로 결정) — 실행 시 SmartScreen 경고 뜨는 게 정상.
 
 ---
 
