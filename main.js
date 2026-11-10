@@ -21,7 +21,6 @@ function createWindow() {
 // false — false면 여기서 브라우저를 닫는다. 성공이든 실패든 함수가 끝나면 항상 호출부가
 // "다시 시작" 버튼을 띄운다 (아래 startCycle).
 async function runApp(win) {
-  const { readSavedCredentials, saveCredentials } = require('./core/config');
   const { launchBrowser, ChromeNotFoundError } = require('./core/browser');
   const { login, LoginBlockedError, LoginFailedError } = require('./core/login');
   const { runInteractiveSearch } = require('./flows/searchFlow');
@@ -47,12 +46,10 @@ async function runApp(win) {
 
   let keepBrowserOpen = false;
   try {
-    // 저장된 자격증명이 없으면 렌더러에 다이얼로그를 띄워서 최초 1회만 입력받는다 (SPEC.md 7절).
-    let creds = readSavedCredentials();
-    if (!creds) {
-      creds = await askCredentials(win);
-      saveCredentials(creds);
-    }
+    // 자격증명은 저장하지 않고 매 사이클(최초 실행 + 재시도) 렌더러 다이얼로그로 직접 받는다
+    // — 이전엔 최초 1회만 받고 저장해서 재사용했는데, 저장된 값이 남아있으면 사용자 확인 없이
+    // 그대로 로그인이 진행돼버려서(사용자 지적, 2026-11-10) 저장 자체를 없앴다.
+    const creds = await askCredentials(win);
 
     try {
       await login(page, { id: creds.KORAIL_ID, pw: creds.KORAIL_PW });

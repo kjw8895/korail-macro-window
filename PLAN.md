@@ -180,3 +180,20 @@ SPEC.md 6절의 워크플로를 완성형으로 작성했다: `.github/workflows
 **중간에 "먹통(hang)"으로 오인했던 삽질:** 처음엔 `~/Library/Application Support/Electron/credentials.json`에 테스트 자격증명을 심었는데, 실제 `app.getPath('userData')`는 `package.json`의 `name`(`korail-macro-window`) 기준 폴더였다. 그래서 `readSavedCredentials()`가 `null`을 반환 → 앱이 정상적으로 자격증명 다이얼로그를 띄우고 렌더러 응답을 기다리는 중이었을 뿐인데, 콘솔 로그가 하나도 안 찍혀서 코드 버그처럼 보였다. 코드 문제가 아니었음 — `CLAUDE.md` 13번에 기록.
 
 **아직 검증 안 된 것:** 로그인 **성공** 이후(검색/폴링/선점)까지 포함한 전체 end-to-end는 여전히 미검증. 사용자의 원래 "이미 로그인된 세션" 재현 테스트도 아직 못 해봄(간헐적 상황이라 의도적 재현이 어려움) — 다음에 같은 상황을 실사용 중 만나면 통과하는지 지켜봐야 함.
+
+---
+
+## Phase 0.7 — 실제 Windows 패키징 빌드 1차 테스트: 로그인 알림 팝업 + 자격증명 저장 제거 (2026-11-10)
+
+Phase 0.6에서 만든 빌드(패키징+patchright-core+로그인 폴백+재시도 버튼)를 사용자가 실제 Windows에서 다운로드/압축해제/실행해서 처음 테스트함. 두 가지가 나왔다:
+
+**1) "아이디 비번 입력 받지도 않고 로그인을 해버림" → 이전 테스트에서 저장된 `credentials.json`이 남아있어서 확인 없이 자동 로그인된 것.** 사용자가 이 동작 자체를 위험하다고 판단해서 **자격증명 저장 기능을 완전히 제거**하기로 결정 (SPEC.md 7절의 "최초 1회 입력 후 저장" 결정을 뒤집음):
+- `core/config.js` 파일 자체를 삭제 (`readSavedCredentials`/`saveCredentials`/`credentialsFilePath`).
+- `main.js`: `runApp()`이 매 사이클(최초 실행 + `app:retry` 재시도 포함) 무조건 `askCredentials(win)`을 호출 — 저장/재사용 없음.
+- `scripts/dev-cli.js`: readline으로 매번 직접 입력받음 (저장 로직 제거).
+- `scripts/core-smoke-test.js`에서 `config` 모듈 로드/저장 왕복 체크 제거, `scripts/credentials-flow-smoke-test.js`(저장 기능 전용 테스트)는 삭제.
+- CDP로 직접 붙어서 `credentials-section.hidden === false`(다이얼로그가 항상 뜨는지) 확인함.
+
+**2) 로그인 자체는 된 것으로 보이는데(사용자: "로그인 알림 푸시"가 왔음, 2FA 승인 대기가 아니라 단순 알림), 조회 전에 "로그인 결과를 판별할 수 없습니다" 에러가 또 뜸.** 사용자에게 에러 당시 브라우저 화면을 물어보니 **"팝업창"**이 떠 있었다고 함 — Phase 0.6에서 추가한 "메인 페이지 재확인" 폴백이 있어도, 로그인 직후 뜨는 별도 팝업(아마 "로그인 알림"류 공지/안내 팝업, `popupCloseButton`/`dontShowTodayCheckbox`와 같은 사이트 공용 팝업 컴포넌트로 추정)이 `document.body.innerText` 기반 판정을 방해했을 가능성이 높다고 결론. **수정:** `core/login.js`/`korail-macro/src/login.js` 둘 다 로그인 제출 후 `waitForTimeout(3000)` 다음, 판정 `page.evaluate` 전에 `closePopupIfPresent(page)`를 한 번 더 호출하도록 추가.
+
+**검증 상태 (중요 — 아직 실사용 재검증 전):** 두 수정 모두 문법 확인 + `core-smoke-test.js` 통과 + CDP로 "자격증명 다이얼로그가 항상 뜨는지"까지만 직접 확인함. **실제 계정으로 로그인해서 그 팝업이 진짜로 저 지점에서 뜨는지, `closePopupIfPresent` 추가로 "판별 불가" 에러가 실제로 해결되는지는 아직 재현/검증 못 함** — `korail-macro`(원 프로젝트) CLAUDE.md 7번 규칙("로그인은 실제 계정에 푸시를 보낸다, 불필요한 반복 로그인 금지")때문에 임의로 반복 로그인 테스트를 하지 않음. 사용자가 다음 Windows 빌드로 재테스트해서 확인해줘야 한다.

@@ -43,6 +43,10 @@ async function login(page, { id, pw }) {
   await page.locator(selectors.loginSubmitButton).first().click();
   await page.waitForTimeout(3000);
 
+  // 로그인 직후 "로그인 알림" 류 팝업이 뜰 수 있다 (사용자 실측, 2026-11-10) — 이게 떠 있으면
+  // 로그인 자체는 성공했어도 아래 판정이 의도대로 안 될 수 있어서, 판정 전에 한 번 닫아본다.
+  await closePopupIfPresent(page);
+
   const state = await page.evaluate(
     ({ blockedSrc, errorSrc, markerText }) => {
       const text = document.body.innerText;

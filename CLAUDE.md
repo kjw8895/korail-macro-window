@@ -17,13 +17,13 @@ npm start            # = electron . = main.js = 실제 앱(GUI)
 npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 ```
 
-자격증명은 `.env` 아님 — `app.getPath('userData')/credentials.json`에 저장된다. 처음 실행하면(또는 그 파일이 없으면) GUI는 다이얼로그로, `dev-cli`는 readline으로 물어보고 저장한다.
+자격증명은 `.env`도 아니고 **저장도 안 한다** (2026-11-10, 아래 함정 3번 참고) — 실행할 때마다(재시도 포함) GUI는 다이얼로그로, `dev-cli`는 readline으로 매번 새로 물어본다.
 
 ## 아키텍처
 
 | 경로 | 역할 |
 |---|---|
-| `core/` | `korail-macro/src/`에서 포팅한 UI-무관 로직. `config.js`/`browser.js`만 Windows용으로 수정됨(아래 참고), 나머지(`selectors`/`login`/`search`/`poll`/`reserve`/`logger`/`notify`)는 로직 그대로 |
+| `core/` | `korail-macro/src/`에서 포팅한 UI-무관 로직. `browser.js`만 Windows용으로 수정됨(아래 참고), 나머지(`selectors`/`login`/`search`/`poll`/`reserve`/`logger`/`notify`)는 로직 그대로. `config.js`(자격증명 저장/로드)는 2026-11-10에 통째로 제거함 |
 | `flows/` | `searchFlow.js`/`pollFlow.js` — 오케스트레이션. `UIAdapter`(아래)에만 의존, `core/`나 특정 UI 기술을 모름 |
 | `ui/adapter.js` | `UIAdapter` 계약(JSDoc typedef) — 구현 없음 |
 | `ui/cli-adapter.js` + `ui/readline-prompt.js` | readline 기반 구현. **디버깅 폴백**, 실제 배포에 안 씀 |
@@ -38,18 +38,19 @@ npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 
 1. **`electron-builder` 빌드/패키징 명령엔 항상 `--publish never`를 붙일 것.** CI 환경을 감지하면 electron-builder가 암묵적으로 자체 퍼블리시를 켜는데, 릴리스 첨부는 `build-windows.yml`의 `gh release create` 스텝이 직접 하므로 충돌한다 — `GH_TOKEN` 없다고 빌드 자체가 실패한다 (실제로 겪음). `spike-validate.yml`에도 동일 적용돼 있음 — 새 워크플로/스크립트 만들 때 잊지 말 것.
 2. **`webContents.executeJavaScript(...)`로 테스트 코드를 돌릴 땐 마지막 식이 직렬화 가능한 값(또는 `undefined`)으로 끝나야 한다.** `ipcRenderer.on(...)`의 반환값(네이티브 객체) 같은 걸 그대로 반환하면 "An object could not be cloned." 에러가 난다. 끝에 `;undefined;`를 붙이거나 명시적으로 값을 지정할 것. (프로덕션 `ui/electron/*` 코드 자체의 문제는 아님 — 테스트 하네스에서만 발생)
-3. **`core/config.js`는 Phase 5부터 `.env`를 안 쓴다.** `readSavedCredentials()`/`saveCredentials()`로 `app.getPath('userData')/credentials.json`을 읽고 쓴다. 저장된 값 없으면 `null` 반환(throw 안 함) — Phase 1 때(구 버전)는 없으면 throw했는데 그 동작 되돌리지 말 것. 평문 JSON이다 — DPAPI 암호화는 의도적으로 안 함(SPEC.md 7절, 나중 과제).
-4. **`core/browser.js`에 `ChromeNotFoundError`가 있다.** `channel:'chrome'`은 번들 브라우저가 없어서 최종 사용자 머신에 실제 Chrome이 없으면 Playwright가 원시 에러(`Chromium distribution 'chrome' is not found...`)를 던지는데, 이걸 친절한 메시지로 바꿔 재throw한다. 이건 **"core/는 포팅만, 재작성 아님"(원 프로젝트 CLAUDE.md 원칙)의 명시적 예외**다 — SPEC.md 7절이 Windows 포팅 때 고치라고 미리 정해둔 항목이라서 그렇다. 다른 core/ 파일을 함부로 로직 변경하지 말 것, 이 두 개(`config.js`, `browser.js`)만 예외.
+3. **자격증명은 저장하지 않는다 (`core/config.js` 자체를 2026-11-10에 삭제함, Phase 5 때 있던 걸 되돌린 것).** Phase 5 때는 최초 1회만 입력받고 `app.getPath('userData')/credentials.json`에 저장해서 이후 자동 재사용하는 방식이었는데, 사용자가 실사용 중 저장된 값이 남아있는 상태로 앱을 켜면 **아이디/비밀번호 확인 없이 그대로 로그인이 진행**되는 걸 지적함 — 이전에 테스트/사용했던 계정 정보가 그대로 쓰이는 게 위험하다고 판단해서 저장 기능 자체를 없앴다. `main.js`의 `runApp()`은 매 사이클(최초 실행 + 재시도 버튼 클릭 포함) `askCredentials(win)`을 무조건 호출한다. **이 결정을 저장+재사용 방식으로 되돌리지 말 것** — 사용자가 명시적으로 요청한 보안/확인 절차다.
+4. **`core/browser.js`에 `ChromeNotFoundError`가 있다.** `channel:'chrome'`은 번들 브라우저가 없어서 최종 사용자 머신에 실제 Chrome이 없으면 Playwright가 원시 에러(`Chromium distribution 'chrome' is not found...`)를 던지는데, 이걸 친절한 메시지로 바꿔 재throw한다. 이건 **"core/는 포팅만, 재작성 아님"(원 프로젝트 CLAUDE.md 원칙)의 명시적 예외**다 — SPEC.md 7절이 Windows 포팅 때 고치라고 미리 정해둔 항목이라서 그렇다. 다른 core/ 파일을 함부로 로직 변경하지 말 것, `browser.js`(이 예외)와 `logger.js`(아래 7번, 경로만 다름)만 원 프로젝트와 다르다.
 5. **`UIAdapter`(`ui/adapter.js`)는 7개 메서드(`askRoute`/`presentResults`/`askTrainChoice`/`askSeatPreference`/`askJitterSeconds`/`reportStatus`/`reportError`)만 계약한다.** `askCredentials`는 **의도적으로 여기 안 들어 있음** — 검색/폴링 흐름과 무관한 1회성 설정 단계라서 `ui/electron/adapter.js`에 별도 export로 뺐다(`main.js`가 로그인 전에 직접 호출). 새 "질문"을 추가할 때 이게 흐름 전체에서 매번 필요한 건지, 1회성 설정인지부터 판단할 것.
 6. **main→renderer IPC는 `invoke`가 아니라 "send로 질문 + once로 응답 대기" 패턴이다** (`ui/electron/adapter.js`의 `request()` 헬퍼). `flows/`의 각 adapter 호출은 순차적으로 await되므로 채널당 `ipcMain.once` 하나로 충분 — 동시에 두 질문이 겹칠 일이 없다. 이 전제가 깨지는 방향으로(예: 병렬 호출) 바꾸려면 리스너 방식도 같이 바꿔야 한다(once → on + 상관관계 ID).
-7. **`core/logger.js`/`core/config.js` 둘 다 `app.getPath('userData')` 기준 경로를 쓴다** — `__dirname`이나 `process.cwd()`를 다시 쓰면 안 됨. ASAR 패키지 안에서 그 경로들은 읽기 전용 가상 경로라 파일을 못 쓴다.
+7. **`core/logger.js`는 `app.getPath('userData')` 기준 경로를 쓴다** — `__dirname`이나 `process.cwd()`를 다시 쓰면 안 됨. ASAR 패키지 안에서 그 경로들은 읽기 전용 가상 경로라 파일을 못 쓴다.
 8. **headless 모드는 macOS에서만 차단 확인됐다 (`CODE:-4003`, 원 프로젝트).** Windows에서 재검증한 적 없음 — 그렇다고 임의로 `headless:true`로 바꾸지 말 것, 검증 전까진 원 프로젝트와 동일하게 `headless:false` 고정.
 9. **Electron/electron-builder 버전은 정확히 고정돼 있다** (`package.json`에 `^` 없음 — `electron: "45.2.3"`, `electron-builder: "26.18.0"`, `patchright-core: "1.64.3"`). 임의로 올리지 말 것 — Phase 0에서 이 조합(단, 그때는 rebrowser-playwright-core 기준)으로 패키징 검증했고, 버전 올리면 재검증 필요.
 10. **`core/browser.js`는 `rebrowser-playwright-core`가 아니라 `patchright-core`를 쓴다 (2026-11-10 교체).** `korail-macro`(CLI)를 실사용자가 실제 Windows 머신에서 돌려보니 `rebrowser-playwright-core`로는 조회 단계마다 `CODE:-8002`(사람이 수동으로 F12 눌러도 뜨는 것과 동일한 범용 탐지)에 막혔다 — mac에서는 재현 안 됨, Chrome 커맨드라인 41개 플래그 diff도 100% 동일, Chrome 정책도 무관함을 확인. `patchright-core` + `chromium.launchPersistentContext(userDataDir, {channel:'chrome', headless:false, viewport:null})` 패턴(Patchright 공식 권장, `chromium.launch()`+`newPage()` 아님)으로 바꾸니 해결됨 (`korail-macro/PLAN.md` 7절에 전체 디버깅 기록 있음). **이 프로젝트(Electron 패키징 상태)에서는 아직 Windows에서 재검증 안 함** — `korail-macro`(순수 Node CLI) 기준으로만 검증됐다. electron-builder로 패키징한 뒤에도 `patchright-core`의 `driver/` 폴더 참조가 정상 동작하는지(Phase 0가 `rebrowser-playwright-core` 기준으로만 확인했던 것과 같은 종류의 리스크)는 미확인 — Windows 빌드로 실제 돌려볼 때 우선순위로 확인할 것.
 
 11. **`core/login.js`는 `korail-macro/src/login.js`와 동일하게 "이미 로그인됨" 조기 반환 + 판별 불가 시 메인 페이지 재확인 폴백을 가진다 (2026-11-10 추가).** 사용자가 이전 로그인 이력으로 인한 자동 로그인 상황에서 "로그인 결과를 판별할 수 없습니다" 에러를 겪은 것에 대응 — 두 프로젝트의 `login.js`는 지금도 거의 100% 동일한 코드이므로, 한쪽을 고치면 반드시 다른 쪽도 반영할 것.
 12. **에러로 한 사이클이 끝나도 exe/앱을 재실행할 필요 없이 같은 창에서 재시도할 수 있다.** `main.js`가 `startCycle()`을 `did-finish-load`(최초 1회)와 `ipcMain.on('app:retry', ...)`(이후 반복) 양쪽에서 재사용한다. `runApp()`이 성공/실패/취소 어느 경로로 끝나든 `win.webContents.send('app:ended')`가 항상 나가고, 렌더러가 그걸 받아서 "처음부터 다시 시작" 버튼(`#retry-button`)을 보여준다. 이 흐름을 깨는 방향(예: 에러 시 `app.quit()` 호출)으로 되돌리지 말 것 — 사용자가 명시적으로 "에러 이후 다시 시작할 경로가 없다"고 지적해서 고친 것.
-13. **`npx electron .`로 개발 모드 테스트할 때 `app.getPath('userData')`는 `~/Library/Application Support/<package.json의 name>/`다 — `~/Library/Application Support/Electron/`이 아니다.** (`package.json`의 `name`이 `korail-macro-window`라서 그 이름의 폴더를 쓴다.) 테스트용 `credentials.json`을 수동으로 심을 때 경로를 착각하면, `readSavedCredentials()`가 `null`을 반환해서 앱이 정상적으로 자격증명 입력 다이얼로그를 띄우고 대기하는 것뿐인데 "먹통(hang)"처럼 보인다 — 실제로 이 삽질을 한 번 했다. 콘솔에 아무 로그도 안 찍히고 멈춰 보이면, 먼저 이게 코드 버그가 아니라 GUI가 사용자 입력(자격증명 다이얼로그, IPC `request()` 응답 대기)을 기다리는 정상 상태인지부터 확인할 것.
+13. **`npx electron .`로 개발 모드 테스트할 때 `app.getPath('userData')`는 `~/Library/Application Support/<package.json의 name>/`다 — `~/Library/Application Support/Electron/`이 아니다.** (`package.json`의 `name`이 `korail-macro-window`라서 그 이름의 폴더를 쓴다.) 콘솔에 아무 로그도 안 찍히고 멈춰 보이면, 먼저 이게 코드 버그가 아니라 GUI가 사용자 입력(자격증명 다이얼로그, IPC `request()` 응답 대기)을 기다리는 정상 상태인지부터 확인할 것 — 실제로 한 번 "먹통(hang)"으로 오인한 적 있다(`PLAN.md` Phase 0.6).
+14. **`core/login.js`는 로그인 폼 제출 직후(판정 전) `closePopupIfPresent(page)`를 한 번 더 호출한다 (2026-11-10 추가).** 사용자 실측: 로그인 성공 후 "로그인 알림" 류 팝업이 뜨는데, 이게 떠 있으면 `document.body.innerText` 기반 성공/실패/차단 판정이 의도대로 안 돼서 "로그인 결과를 판별할 수 없습니다" 에러로 빠질 수 있다. `korail-macro/src/login.js`도 동일하게 고쳐져 있음 — 두 `login.js`는 계속 거의 동일한 코드로 유지할 것.
 
 ## 아직 안 된 것 / 의도적으로 스킵한 것
 
@@ -64,6 +65,6 @@ npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 | | korail-macro (CLI) | korail-macro-window (exe) |
 |---|---|---|
 | UI | readline | Electron GUI |
-| 자격증명 | `.env` | `userData/credentials.json`, 다이얼로그로 수집 |
+| 자격증명 | `.env` | 저장 안 함 — 매 실행/재시도마다 다이얼로그로 직접 입력받음 |
 | 로그/파일 경로 | `__dirname` 기준 | `app.getPath('userData')` 기준 |
 | 코드 공유 | — | `core/`는 원 프로젝트에서 **복사**해서 독립 시작함(submodule 아님) — 원 프로젝트 셀렉터가 바뀌면 여기도 수동으로 반영해야 함 |
