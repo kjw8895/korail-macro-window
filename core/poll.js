@@ -1,9 +1,28 @@
 const { parseResults } = require('./search');
+const { closeBlockedDialogIfPresent } = require('./browser');
 const selectors = require('./selectors');
 
 class PollBlockedError extends Error {}
 class SessionExpiredError extends Error {}
 class TrainNotFoundError extends Error {}
+
+// 폴링 중 "중지"/"다시 시작" 버튼(Electron UI, 2026-11-10 사용자 요청)으로 바깥에서 루프를
+// 일시정지/재개시키기 위한 작은 핸들. UI가 없는 호출부(CLI)는 그냥 안 넘기면 된다 — 기본값은
+// 항상 "일시정지 아님" 상태라 동작이 바뀌지 않는다.
+class PollController {
+  constructor() {
+    this._paused = false;
+  }
+  pause() {
+    this._paused = true;
+  }
+  resume() {
+    this._paused = false;
+  }
+  get paused() {
+    return this._paused;
+  }
+}
 
 // 렌더링(reload~파싱)이 보통 몇 초씩 걸려서 그 자체가 자연스러운 간격이 되지만, 어쩌다
 // 렌더링이 비정상적으로 빨리 끝나는 경우(캐시 히트 등)에 간격이 1초 미만으로 떨어지는 걸
@@ -19,8 +38,8 @@ function extraWaitMs(renderMs, jitterSec) {
   return Math.max(0, floorMs - renderMs) + jitterMs;
 }
 
-async function checkBlockedOrExpired(page) {
-  const state = await page
+async function evaluateBlockedOrExpired(page) {
+  return page
     .evaluate((pattern) => {
       const text = document.body.innerText;
       return {
@@ -29,6 +48,22 @@ async function checkBlockedOrExpired(page) {
       };
     }, selectors.blockedTextPattern.source)
     .catch(() => ({ blocked: false, loginRequired: false }));
+}
+
+async function checkBlockedOrExpired(page) {
+  let state = await evaluateBlockedOrExpired(page);
+
+  if (state.blocked) {
+    // "안내 메시지"(CODE:-NNNN) 팝업은 실제 차단이 아니라 닫을 수 있는 경고창일 수 있다 —
+    // 사용자 실측: "확인"을 누르면 그 밑의 실제 결과가 정상적으로 뜸 (2026-11-10,
+    // korail-macro CLI에서 먼저 확인 — browser.js의 closeBlockedDialogIfPresent 참고).
+    // 폴링은 자주 반복되므로 매 사이클마다 바로 포기하지 말고 한 번 닫아본다.
+    const dismissed = await closeBlockedDialogIfPresent(page);
+    if (dismissed) {
+      await page.waitForTimeout(1500);
+      state = await evaluateBlockedOrExpired(page);
+    }
+  }
 
   if (state.blocked) throw new PollBlockedError('폴링 중 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
   if (state.loginRequired || page.url().includes('/ticket/login')) {
@@ -47,12 +82,19 @@ async function pollUntilAvailable(page, { trainNumber, seatLabel }, options = {}
     maxAttempts = 100000,
     maxDurationMs = 6 * 60 * 60 * 1000, // 6시간
     onAttempt = () => {},
+    controller = new PollController(),
   } = options;
 
   const startedAt = Date.now();
   let attempt = 0;
 
   for (;;) {
+    // "중지" 버튼이 눌려 있으면 reload를 멈추고 대기만 한다 — "다시 시작"을 누르면
+    // controller.paused가 false로 바뀌면서 바로 다음 사이클로 이어진다.
+    while (controller.paused) {
+      await page.waitForTimeout(500);
+    }
+
     attempt += 1;
     if (attempt > maxAttempts) throw new Error(`최대 시도 횟수(${maxAttempts})를 초과했습니다.`);
     if (Date.now() - startedAt > maxDurationMs) throw new Error('최대 실행 시간(6시간)을 초과했습니다.');
@@ -84,4 +126,4 @@ async function pollUntilAvailable(page, { trainNumber, seatLabel }, options = {}
   }
 }
 
-module.exports = { pollUntilAvailable, PollBlockedError, SessionExpiredError, TrainNotFoundError };
+module.exports = { pollUntilAvailable, PollController, PollBlockedError, SessionExpiredError, TrainNotFoundError };

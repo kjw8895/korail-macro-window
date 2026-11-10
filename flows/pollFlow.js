@@ -2,9 +2,10 @@
 // ask()/log()/logError() 직접 호출을 전부 제거하고 adapter.reportStatus/reportError로 바꿨다.
 // notifyUrgent는 UI별로 달라질 게 없는 OS 레벨 알림이라 UIAdapter에 넣지 않고 core/notify를
 // 그대로 쓴다 (SPEC.md 4절 — 어댑터가 추상화해야 하는 건 "입력 수집과 진행상황 보고"뿐).
-const { pollUntilAvailable, PollBlockedError, SessionExpiredError, TrainNotFoundError } = require('../core/poll');
+const { pollUntilAvailable, PollController, PollBlockedError, SessionExpiredError, TrainNotFoundError } = require('../core/poll');
 const { reserveSeat, SeatNoLongerAvailableError, ReservationFlowError } = require('../core/reserve');
 const { notifyUrgent } = require('../core/notify');
+const { isBrowserClosedError } = require('../core/browser');
 
 // seatLabel이 undefined면 "상관없음"(ANY) — 일반실/특실 중 먼저 뚫리는 쪽을 잡는다.
 function findAvailableSeat(train, seatLabel) {
@@ -35,7 +36,9 @@ async function tryReserve(page, train, seat, adapter) {
     return { train, seat, reservation };
   } catch (err) {
     let msg;
-    if (err instanceof SeatNoLongerAvailableError) {
+    if (isBrowserClosedError(err)) {
+      msg = '브라우저 창이 닫혀서 중단되었습니다.';
+    } else if (err instanceof SeatNoLongerAvailableError) {
       msg = `그 사이 좌석이 사라졌습니다: ${err.message}`;
     } else if (err instanceof ReservationFlowError) {
       msg = `예상치 못한 흐름: ${err.message}`;
@@ -64,12 +67,21 @@ async function runPollFlow(page, selectedTrain, adapter) {
 
   adapter.reportStatus(`[poll] ${selectedTrain.trainNumber}열차 ${seatLabelDisplay} 대기 시작 (지터 ${jitterSec}초)`);
 
+  // "중지"/"다시 시작" 버튼(Electron UI, 2026-11-10 사용자 요청) — adapter가 지원하면
+  // (electron adapter만 해당, cli-adapter는 버튼이 없어서 생략) 살아있는 controller 참조를
+  // 넘겨서 폴링 중에도 UI가 pause()/resume()을 호출할 수 있게 한다.
+  const controller = new PollController();
+  if (typeof adapter.bindPollController === 'function') {
+    adapter.bindPollController(controller);
+  }
+
   try {
     const result = await pollUntilAvailable(
       page,
       { trainNumber: selectedTrain.trainNumber, seatLabel },
       {
         jitterSec,
+        controller,
         onAttempt: ({ attempt, status, seat, renderMs }) => {
           if (status === 'found') {
             adapter.reportStatus(`[poll] #${attempt} (렌더링 ${renderMs}ms) 좌석 발견: ${seat.label} ${seat.price}`);
@@ -82,7 +94,9 @@ async function runPollFlow(page, selectedTrain, adapter) {
     return tryReserve(page, result.train, result.seat, adapter);
   } catch (err) {
     let msg;
-    if (err instanceof PollBlockedError) {
+    if (isBrowserClosedError(err)) {
+      msg = '브라우저 창이 닫혀서 중단되었습니다.';
+    } else if (err instanceof PollBlockedError) {
       msg = `안티매크로 차단: ${err.message}`;
     } else if (err instanceof SessionExpiredError) {
       msg = `세션 만료: ${err.message} — 재로그인이 필요합니다.`;

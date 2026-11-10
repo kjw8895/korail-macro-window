@@ -258,3 +258,17 @@ patchright-core로 교체한 뒤(이 문서 Phase 0.5) -8002가 해결됐다고 
 **검증:** 문법 확인 + `core-smoke-test.js` 통과(모든 core/ 모듈 정상 로드, `closeBlockedDialogIfPresent` export 확인). `korail-macro` CLI에서는 실제 Windows에서 -8002가 뜨고 자동으로 닫힌 뒤 결과가 정상적으로 나오는 것까지 사용자가 확인함. **이 프로젝트(Electron 패키징 상태)에서는 아직 Windows 재검증 전** — 다음 빌드로 확인 필요.
 
 **window-size에 대한 재평가:** Phase 0.10에서 `--window-size`를 범인으로 지목하고 되돌렸는데, 이번 발견으로 보면 그게 틀린 결론이었을 가능성이 있다. 그렇다고 바로 재도입하지는 않는다 — Patchright 공식 권고를 어기는 변경이라는 사실은 변함없고, 확실한 증거 없이 다시 넣을 이유가 없다. 작은 창 문제는 여전히 별도로 미해결 상태다.
+
+---
+
+## Phase 0.12 — 폴링 중지/재시작, 브라우저 종료 예외처리, 사용 안내문 추가 (2026-11-10)
+
+사용자가 Phase 0.11 빌드 테스트 중 추가로 요청한 세 가지:
+
+1. **폴링 "중지"/"다시 시작" 버튼.** `core/poll.js`에 `PollController`(`pause()`/`resume()`/`paused` getter) 추가 — `pollUntilAvailable`이 매 사이클 시작 전에 `controller.paused`를 폴링(500ms 간격)해서, true면 `page.reload()`를 멈추고 대기만 한다. `flows/pollFlow.js`가 폴링 시작 시 새 컨트롤러를 만들어 `adapter.bindPollController`(있으면)로 넘긴다. `ui/electron/adapter.js`는 `ipcMain.on('poll:pause'/'poll:resume', ...)`로 연결하되, 사이클(재시도)마다 새로 바인딩되니 `removeAllListeners`로 이전 리스너를 먼저 지운다. 렌더러에 `#poll-control-section`(중지/다시 시작 버튼) 추가, 지터 제출 시 보이고 `app:ended` 시 숨김.
+   - 검증: 실제 로그인 없이 `core/search.js`를 모킹한 mock page로 `pollUntilAvailable`을 직접 돌려서 — pause 중엔 `page.reload()`가 전혀 안 불리고, resume 후 정상적으로 이어서 좌석을 찾는 것까지 확인. CDP로 렌더러의 `#poll-control-section`/`#poll-pause-button`/`#poll-resume-button` DOM이 올바른 초기 상태로 존재하는 것도 확인.
+2. **브라우저 종료 예외처리.** `core/browser.js`에 `isBrowserClosedError(err)` 추가(Playwright의 "Target closed"류 메시지 패턴 매칭). 사용자가 매크로용 Chrome 창을 직접 닫으면 어느 단계(로그인/조회/폴링/예매)에서든 이 패턴의 에러가 날 수 있어서, `main.js`(login/search 단계)와 `flows/pollFlow.js`(poll/reserve 단계) catch 블록 맨 앞에 이 체크를 넣어 "브라우저 창이 닫혀서 중단되었습니다"라는 친절한 메시지로 바꿈.
+   - 검증: 문법 확인 + `core-smoke-test.js` 통과만. 실제로 폴링 도중 Chrome 창을 직접 닫아서 이 메시지가 뜨는지는 아직 실사용 검증 전.
+3. **사용 안내문.** 렌더러 상단에 항상 보이는 `#notice-section` 추가 — "① 브라우저 창을 충분히 키울 것(창이 작으면 로그인 판정 실패 가능, Phase 0.10 이후 코드로 못 고치는 상태라 수동 안내로 대응), ② 브라우저 창을 직접 조작하지 말 것". CDP로 렌더링된 텍스트까지 확인.
+
+**아직 검증 안 된 것:** 세 기능 다 실제 Windows 패키징 빌드 + 실제 로그인/폴링 상황에서는 아직 안 돌려봄 — 다음 빌드로 사용자가 직접 확인해야 함.

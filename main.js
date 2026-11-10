@@ -21,7 +21,7 @@ function createWindow() {
 // false — false면 여기서 브라우저를 닫는다. 성공이든 실패든 함수가 끝나면 항상 호출부가
 // "다시 시작" 버튼을 띄운다 (아래 startCycle).
 async function runApp(win) {
-  const { launchBrowser, ChromeNotFoundError } = require('./core/browser');
+  const { launchBrowser, ChromeNotFoundError, isBrowserClosedError } = require('./core/browser');
   const { login, LoginBlockedError, LoginFailedError } = require('./core/login');
   const { runInteractiveSearch } = require('./flows/searchFlow');
   const { runPollFlow } = require('./flows/pollFlow');
@@ -55,7 +55,9 @@ async function runApp(win) {
       await login(page, { id: creds.KORAIL_ID, pw: creds.KORAIL_PW });
       adapter.reportStatus('[login] 성공');
     } catch (err) {
-      if (err instanceof LoginBlockedError) {
+      if (isBrowserClosedError(err)) {
+        adapter.reportError('[login] 브라우저 창이 닫혀서 중단되었습니다.');
+      } else if (err instanceof LoginBlockedError) {
         adapter.reportError(`[login] 안티매크로 차단: ${err.message}`);
       } else if (err instanceof LoginFailedError) {
         adapter.reportError(`[login] 자격증명 오류: ${err.message}`);
@@ -69,7 +71,11 @@ async function runApp(win) {
     try {
       selected = await runInteractiveSearch(page, adapter);
     } catch (err) {
-      adapter.reportError(`[search] 오류: ${err.message}`);
+      if (isBrowserClosedError(err)) {
+        adapter.reportError('[search] 브라우저 창이 닫혀서 중단되었습니다.');
+      } else {
+        adapter.reportError(`[search] 오류: ${err.message}`);
+      }
     }
 
     if (selected) {

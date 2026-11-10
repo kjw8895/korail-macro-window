@@ -19,13 +19,24 @@
   #log-output { white-space: pre-wrap; font-size: 12px; max-height: 240px; overflow-y: auto; background: #111; color: #0f0; padding: 8px; border-radius: 6px; margin: 0; }
   #log-output .err { color: #f55; }
   [hidden] { display: none !important; }
+  #notice-section { background: #fff8e1; border: 1px solid #ffca28; }
+  #notice-section h2 { color: #8a6500; }
+  #notice-section ol { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
 </style>
 </head>
 <body>
   <h1>KTX 취소표 감시·선점</h1>
 
+  <section id="notice-section">
+    <h2>사용 전 꼭 확인하세요</h2>
+    <ol>
+      <li>별도로 뜨는 코레일 브라우저 창은 먼저 충분히 크게 키워주세요. 창이 작으면 로그인 확인에 실패할 수 있습니다.</li>
+      <li>그 브라우저 창은 프로그램이 자동으로 조작합니다. 직접 클릭하거나 새로고침하는 등 건드리지 말고 그대로 두세요.</li>
+    </ol>
+  </section>
+
   <section id="credentials-section" hidden>
-    <h2>코레일 계정 (최초 1회만 입력, 이 PC에 저장됨)</h2>
+    <h2>코레일 계정 (저장되지 않음, 매번 입력)</h2>
     <label>아이디 <input id="cred-id" type="text" autocomplete="off"></label>
     <label>비밀번호 <input id="cred-pw" type="password" autocomplete="off"></label>
     <button id="cred-submit">저장하고 계속</button>
@@ -57,6 +68,12 @@
     <h2>지터(초)</h2>
     <label>새로고침 간격에 더할 랜덤 지연 <input id="jitter-input" type="number" min="0" value="2"></label>
     <button id="jitter-submit">폴링 시작</button>
+  </section>
+
+  <section id="poll-control-section" hidden>
+    <h2>폴링 제어</h2>
+    <button id="poll-pause-button">중지</button>
+    <button id="poll-resume-button" hidden style="background: #2e7d32;">다시 시작</button>
   </section>
 
   <section>

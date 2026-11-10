@@ -98,4 +98,19 @@ async function closeBlockedDialogIfPresent(page) {
   return false;
 }
 
-module.exports = { launchBrowser, closePopupIfPresent, closeBlockedDialogIfPresent, ChromeNotFoundError };
+// 사용자가 매크로가 띄운 Chrome 창을 직접(X 버튼 등으로) 닫으면, 그 다음 page.reload()/
+// page.evaluate() 등 모든 page 조작이 Playwright 특유의 "Target closed"류 에러를 던진다.
+// 우리 코드가 의도적으로 context.close()를 부를 때와 똑같은 종류의 에러라 구분이 안 되므로,
+// 호출부(main.js/pollFlow.js)가 이 메시지 패턴으로 판별해서 "브라우저가 닫혔다"는 친절한
+// 메시지로 바꿔 보여준다 (2026-11-10, 사용자 요청).
+function isBrowserClosedError(err) {
+  return /has been closed|Target closed|Target page, context or browser has been closed/i.test(err?.message || '');
+}
+
+module.exports = {
+  launchBrowser,
+  closePopupIfPresent,
+  closeBlockedDialogIfPresent,
+  isBrowserClosedError,
+  ChromeNotFoundError,
+};

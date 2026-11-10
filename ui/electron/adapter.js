@@ -46,6 +46,25 @@ function createElectronAdapter(win) {
       logError(line);
       win.webContents.send('error:report', line);
     },
+
+    // "중지"/"다시 시작" 버튼(2026-11-10 사용자 요청). 다른 ask*는 질문당 한 번만 응답을
+    // 기다리는 request()/ipcMain.once 패턴이지만, 이건 폴링이 도는 동안 몇 번이든 눌릴 수
+    // 있는 토글이라 ipcMain.on을 쓴다 — 사이클(재시도 포함)마다 새로 bind되므로, 이전 사이클
+    // 리스너가 쌓이지 않게 매번 먼저 지운다.
+    bindPollController: (controller) => {
+      ipcMain.removeAllListeners('poll:pause');
+      ipcMain.removeAllListeners('poll:resume');
+      ipcMain.on('poll:pause', () => {
+        controller.pause();
+        log('[poll] 일시정지됨');
+        win.webContents.send('status:report', '[poll] 일시정지됨');
+      });
+      ipcMain.on('poll:resume', () => {
+        controller.resume();
+        log('[poll] 다시 시작됨');
+        win.webContents.send('status:report', '[poll] 다시 시작됨');
+      });
+    },
   };
 }
 

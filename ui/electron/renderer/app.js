@@ -94,7 +94,24 @@ window.korailAPI.onJitterAsk(() => {
 document.getElementById('jitter-submit').addEventListener('click', () => {
   const val = parseInt(document.getElementById('jitter-input').value, 10) || 0;
   document.getElementById('jitter-section').hidden = true;
+  // 폴링이 곧 시작된다 — "중지"/"다시 시작" 버튼을 보여준다 (2026-11-10).
+  document.getElementById('poll-control-section').hidden = false;
+  document.getElementById('poll-pause-button').hidden = false;
+  document.getElementById('poll-resume-button').hidden = true;
   window.korailAPI.submitJitter(val);
+});
+
+// --- 폴링 중지/다시 시작 ---
+document.getElementById('poll-pause-button').addEventListener('click', () => {
+  document.getElementById('poll-pause-button').hidden = true;
+  document.getElementById('poll-resume-button').hidden = false;
+  window.korailAPI.pausePoll();
+});
+
+document.getElementById('poll-resume-button').addEventListener('click', () => {
+  document.getElementById('poll-resume-button').hidden = true;
+  document.getElementById('poll-pause-button').hidden = false;
+  window.korailAPI.resumePoll();
 });
 
 // --- 상태/에러 로그 ---
@@ -103,10 +120,12 @@ window.korailAPI.onError((line) => appendLog(line, true));
 
 // --- 다시 시작 --- 한 사이클이 끝나면(성공/실패/취소 무관) "다시 시작" 버튼을 띄운다.
 // 에러 후 멈춰서 exe 재실행밖에 방법이 없던 문제 수정 (사용자 지적, 2026-11-10).
-const sectionIds = ['credentials-section', 'route-form', 'results-section', 'seat-pref-section', 'jitter-section'];
+const sectionIds = ['credentials-section', 'route-form', 'results-section', 'seat-pref-section', 'jitter-section', 'poll-control-section'];
 
 window.korailAPI.onAppEnded(() => {
   document.getElementById('retry-button').hidden = false;
+  // 사이클이 끝나면(성공/실패/중단 무관) 폴링도 끝난 것 — 제어 버튼은 더 이상 의미 없으니 치운다.
+  document.getElementById('poll-control-section').hidden = true;
 });
 
 document.getElementById('retry-button').addEventListener('click', () => {

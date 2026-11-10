@@ -21,6 +21,11 @@
  *   진행 상황 로그 (폴링 대기 중, 좌석 발견 등) — 기존 log() 호출을 대체한다.
  * @property {(line: string) => void} reportError
  *   사람이 봐야 하는 에러/중단 사유 — 기존 logError() 호출을 대체한다.
+ * @property {(controller: import('../core/poll').PollController) => void} [bindPollController]
+ *   선택적. 폴링이 시작되는 시점에 flows/pollFlow.js가 살아있는 PollController 참조를 넘긴다 —
+ *   구현(주로 GUI)은 "중지"/"다시 시작" 버튼 클릭 시 controller.pause()/resume()을 호출해서
+ *   폴링 루프를 바깥에서 제어할 수 있다. readline 등 실시간 제어가 불가능한 어댑터는 이 메서드
+ *   자체를 생략해도 된다 (호출부가 typeof 체크 후 있을 때만 호출함, 2026-11-10).
  */
 
 module.exports = {};
