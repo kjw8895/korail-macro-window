@@ -272,3 +272,20 @@ patchright-core로 교체한 뒤(이 문서 Phase 0.5) -8002가 해결됐다고 
 3. **사용 안내문.** 렌더러 상단에 항상 보이는 `#notice-section` 추가 — "① 브라우저 창을 충분히 키울 것(창이 작으면 로그인 판정 실패 가능, Phase 0.10 이후 코드로 못 고치는 상태라 수동 안내로 대응), ② 브라우저 창을 직접 조작하지 말 것". CDP로 렌더링된 텍스트까지 확인.
 
 **아직 검증 안 된 것:** 세 기능 다 실제 Windows 패키징 빌드 + 실제 로그인/폴링 상황에서는 아직 안 돌려봄 — 다음 빌드로 사용자가 직접 확인해야 함.
+
+---
+
+## Phase 0.13 — "열차 조회로 돌아가기" 버튼 (2026-11-10)
+
+Phase 0.12의 중지/다시 시작에 이어서, 폴링 중인 열차를 포기하고 **같은 로그인 세션으로** 다시 검색부터 하고 싶다는 요청.
+
+**구현:**
+- `core/poll.js`의 `PollController`에 `cancel()`/`cancelled` 추가. 루프는 사이클 시작 시 + 일시정지 대기 중에도 `controller.cancelled`를 확인해서, 켜지면 에러 없이 `{ cancelled: true }`를 즉시 반환한다(일시정지 중에 눌러도 바로 반응해야 해서 pause 대기 루프 안에서도 체크).
+- `flows/pollFlow.js`: `result.cancelled`를 받으면 예매 시도 없이 그대로 `{ cancelled: true }`를 올려보냄.
+- `main.js`: 기존엔 "검색 한 번 → 폴링 한 번"으로 끝나는 선형 흐름이었는데, 이제 `for (;;) { selected = await runInteractiveSearch(...); result = await runPollFlow(...); if (result.cancelled) continue; ...; break; }` 루프로 바꿔서, cancel되면 **같은 `page`(로그인 유지)로 `runInteractiveSearch`를 다시 호출**한다.
+- `ui/electron/adapter.js`의 `bindPollController`에 `poll:back-to-search` 리스너 추가(다른 두 개와 함께 매 사이클 `removeAllListeners`로 정리).
+- 렌더러에 "열차 조회로 돌아가기" 버튼(`#poll-back-button`) 추가 — 중지/다시 시작과 달리 일시정지 여부와 무관하게 항상 눌림 가능.
+
+**검증:** mock page로 `pollUntilAvailable`을 직접 돌려서 (1) `cancel()` 호출 시 `{cancelled:true}`로 바로 반환되는지, (2) **일시정지된 상태에서 `cancel()`을 호출해도 데드락 없이 즉시 반환되는지** 둘 다 확인함. CDP로 렌더러에 `#poll-back-button`이 올바른 텍스트로 존재하는 것도 확인.
+
+**아직 검증 안 된 것:** 실제 로그인 세션에서 폴링 중 이 버튼을 눌렀을 때 정말 검색 화면(`route-form`)으로 돌아가서 재검색이 되는지는 실사용 전. 특히 `runInteractiveSearch`가 내부적으로 `page.goto('.../ticket/main')`부터 다시 하므로, 폴링 중이던 page 상태(폴링 대상 열차 조회 결과 화면)에서 벗어나는 전환 자체는 기존 코드 경로 그대로라 위험은 낮다고 보지만, 실측 전까진 가정이다.

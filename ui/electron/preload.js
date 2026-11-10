@@ -20,9 +20,10 @@ contextBridge.exposeInMainWorld('korailAPI', {
   onJitterAsk: (cb) => ipcRenderer.on('jitter:ask', () => cb()),
   submitJitter: (value) => ipcRenderer.send('jitter:submit', value),
 
-  // 폴링 중 "중지"/"다시 시작" 버튼 (2026-11-10).
+  // 폴링 중 "중지"/"다시 시작"/"열차 조회로 돌아가기" 버튼 (2026-11-10).
   pausePoll: () => ipcRenderer.send('poll:pause'),
   resumePoll: () => ipcRenderer.send('poll:resume'),
+  backToSearch: () => ipcRenderer.send('poll:back-to-search'),
 
   onStatus: (cb) => ipcRenderer.on('status:report', (_e, line) => cb(line)),
   onError: (cb) => ipcRenderer.on('error:report', (_e, line) => cb(line)),

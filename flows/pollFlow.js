@@ -91,6 +91,10 @@ async function runPollFlow(page, selectedTrain, adapter) {
         },
       }
     );
+    if (result.cancelled) {
+      adapter.reportStatus('[poll] 열차 조회 화면으로 돌아갑니다.');
+      return { cancelled: true };
+    }
     return tryReserve(page, result.train, result.seat, adapter);
   } catch (err) {
     let msg;

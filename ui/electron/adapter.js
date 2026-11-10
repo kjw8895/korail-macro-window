@@ -54,6 +54,7 @@ function createElectronAdapter(win) {
     bindPollController: (controller) => {
       ipcMain.removeAllListeners('poll:pause');
       ipcMain.removeAllListeners('poll:resume');
+      ipcMain.removeAllListeners('poll:back-to-search');
       ipcMain.on('poll:pause', () => {
         controller.pause();
         log('[poll] 일시정지됨');
@@ -63,6 +64,9 @@ function createElectronAdapter(win) {
         controller.resume();
         log('[poll] 다시 시작됨');
         win.webContents.send('status:report', '[poll] 다시 시작됨');
+      });
+      ipcMain.on('poll:back-to-search', () => {
+        controller.cancel();
       });
     },
   };

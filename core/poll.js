@@ -6,12 +6,16 @@ class PollBlockedError extends Error {}
 class SessionExpiredError extends Error {}
 class TrainNotFoundError extends Error {}
 
-// 폴링 중 "중지"/"다시 시작" 버튼(Electron UI, 2026-11-10 사용자 요청)으로 바깥에서 루프를
-// 일시정지/재개시키기 위한 작은 핸들. UI가 없는 호출부(CLI)는 그냥 안 넘기면 된다 — 기본값은
-// 항상 "일시정지 아님" 상태라 동작이 바뀌지 않는다.
+// 폴링 중 "중지"/"다시 시작"/"열차 조회로 돌아가기" 버튼(Electron UI, 2026-11-10 사용자 요청)
+// 으로 바깥에서 루프를 제어하기 위한 작은 핸들. UI가 없는 호출부(CLI)는 그냥 안 넘기면 된다 —
+// 기본값은 항상 "일시정지 아님/취소 안 됨" 상태라 동작이 바뀌지 않는다.
+// pause/resume은 루프를 잠깐 멈췄다가 그대로 이어가는 것이고, cancel은 루프 자체를 끝내고
+// (좌석을 못 찾은 것도 에러도 아닌) 정상 종료로 pollUntilAvailable을 반환시킨다 — 호출부가
+// 다른 열차를 다시 고르러 돌아갈 수 있게.
 class PollController {
   constructor() {
     this._paused = false;
+    this._cancelled = false;
   }
   pause() {
     this._paused = true;
@@ -19,8 +23,14 @@ class PollController {
   resume() {
     this._paused = false;
   }
+  cancel() {
+    this._cancelled = true;
+  }
   get paused() {
     return this._paused;
+  }
+  get cancelled() {
+    return this._cancelled;
   }
 }
 
@@ -89,11 +99,15 @@ async function pollUntilAvailable(page, { trainNumber, seatLabel }, options = {}
   let attempt = 0;
 
   for (;;) {
+    if (controller.cancelled) return { cancelled: true };
+
     // "중지" 버튼이 눌려 있으면 reload를 멈추고 대기만 한다 — "다시 시작"을 누르면
-    // controller.paused가 false로 바뀌면서 바로 다음 사이클로 이어진다.
-    while (controller.paused) {
+    // controller.paused가 false로 바뀌면서 바로 다음 사이클로 이어진다. 일시정지 중에도
+    // "열차 조회로 돌아가기"(cancel)는 반응해야 하므로 같이 확인한다.
+    while (controller.paused && !controller.cancelled) {
       await page.waitForTimeout(500);
     }
+    if (controller.cancelled) return { cancelled: true };
 
     attempt += 1;
     if (attempt > maxAttempts) throw new Error(`최대 시도 횟수(${maxAttempts})를 초과했습니다.`);

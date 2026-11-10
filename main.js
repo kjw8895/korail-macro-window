@@ -67,27 +67,38 @@ async function runApp(win) {
       return;
     }
 
-    let selected = null;
-    try {
-      selected = await runInteractiveSearch(page, adapter);
-    } catch (err) {
-      if (isBrowserClosedError(err)) {
-        adapter.reportError('[search] 브라우저 창이 닫혀서 중단되었습니다.');
-      } else {
-        adapter.reportError(`[search] 오류: ${err.message}`);
-      }
-    }
-
-    if (selected) {
+    // 검색↔폴링을 루프로 돈다 — 폴링 중 "열차 조회로 돌아가기"를 누르면(result.cancelled)
+    // 예매 시도 없이 다시 검색부터 반복한다 (같은 로그인 세션 재사용, 2026-11-10 사용자 요청).
+    for (;;) {
+      let selected = null;
       try {
-        const result = await runPollFlow(page, selected, adapter);
-        if (result && result.reservation) {
-          adapter.reportStatus('[main] 결제 화면이 열려 있습니다. 브라우저에서 직접 결제를 완료하세요.');
-          keepBrowserOpen = true;
+        selected = await runInteractiveSearch(page, adapter);
+      } catch (err) {
+        if (isBrowserClosedError(err)) {
+          adapter.reportError('[search] 브라우저 창이 닫혀서 중단되었습니다.');
+        } else {
+          adapter.reportError(`[search] 오류: ${err.message}`);
         }
+        break;
+      }
+
+      if (!selected) break;
+
+      let result;
+      try {
+        result = await runPollFlow(page, selected, adapter);
       } catch (err) {
         // runPollFlow가 이미 adapter.reportError로 내용을 출력함
+        break;
       }
+
+      if (result && result.cancelled) continue;
+
+      if (result && result.reservation) {
+        adapter.reportStatus('[main] 결제 화면이 열려 있습니다. 브라우저에서 직접 결제를 완료하세요.');
+        keepBrowserOpen = true;
+      }
+      break;
     }
   } finally {
     win.removeListener('closed', closedByWindow);

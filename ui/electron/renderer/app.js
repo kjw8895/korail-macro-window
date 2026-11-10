@@ -114,6 +114,12 @@ document.getElementById('poll-resume-button').addEventListener('click', () => {
   window.korailAPI.resumePoll();
 });
 
+document.getElementById('poll-back-button').addEventListener('click', () => {
+  document.getElementById('poll-control-section').hidden = true;
+  appendLog('--- 열차 조회로 돌아갑니다 ---', false);
+  window.korailAPI.backToSearch();
+});
+
 // --- 상태/에러 로그 ---
 window.korailAPI.onStatus((line) => appendLog(line, false));
 window.korailAPI.onError((line) => appendLog(line, true));
