@@ -1,4 +1,5 @@
 const selectors = require('./selectors');
+const { closeBlockedDialogIfPresent } = require('./browser');
 
 async function selectStation(page, which, name) {
   const trigger = which === 'start' ? selectors.stationStartTrigger : selectors.stationEndTrigger;
@@ -52,9 +53,24 @@ async function submitSearch(page) {
   await page.locator(selectors.searchButton).first().click();
   await page.waitForTimeout(3000);
 
-  const blocked = await page
+  let blocked = await page
     .evaluate((pattern) => new RegExp(pattern).test(document.body.innerText), selectors.blockedTextPattern.source)
     .catch(() => false);
+
+  if (blocked) {
+    // "안내 메시지"(CODE:-NNNN) 팝업은 실제 차단이 아니라 닫을 수 있는 경고창일 수 있다 —
+    // 사용자 실측: "확인"을 누르면 그 밑의 실제 조회 결과가 정상적으로 뜸 (2026-11-10,
+    // korail-macro CLI에서 먼저 확인 — core/browser.js의 closeBlockedDialogIfPresent 참고).
+    // 바로 포기하지 말고 한 번 닫아본다.
+    const dismissed = await closeBlockedDialogIfPresent(page);
+    if (dismissed) {
+      await page.waitForTimeout(1500);
+      blocked = await page
+        .evaluate((pattern) => new RegExp(pattern).test(document.body.innerText), selectors.blockedTextPattern.source)
+        .catch(() => false);
+    }
+  }
+
   if (blocked) throw new Error('조회 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
 
   // 범위를 KTX 계열(KTX/KTX-산천/KTX-청룡)로 좁힌다 — 무궁화/새마을/ITX-청춘은 좌석 구성이

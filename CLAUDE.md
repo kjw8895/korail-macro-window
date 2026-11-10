@@ -55,6 +55,8 @@ npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 
 16. **`build/electron-builder.yml`의 NSIS 설치파일은 `oneClick: false`다 (2026-11-10 추가).** 기본값(oneClick)은 설치 경로를 안 보여주고 `%LOCALAPPDATA%\Programs\<productName>\`에 조용히 설치한 뒤 바로 실행만 시켜서, 사용자가 실행파일을 어디서도 못 찾는 것처럼 보이는 문제가 있었다 — 설치 마법사(경로 확인/변경 가능)로 바꿔서 실행파일이 보이는 디렉토리에 설치되게 함. 되돌리지 말 것.
 
+16. **`CODE:-NNNN` "안내 메시지" 팝업은 진짜 서버 차단이 아니라 닫을 수 있는 경고창이다 (2026-11-10 발견, PLAN.md Phase 0.11).** `korail-macro`(CLI)에서 먼저 확인됨: `browser.js`를 patchright-core 전환 시점으로 완전히 되돌린 뒤에도 조회 단계에서 `CODE:-8002`가 재현됐는데, 사용자가 그 팝업에서 "확인"을 직접 눌러보니 그 밑에 있던 **실제 조회 결과가 정상적으로 떴다.** 즉 `blockedTextPattern`이 감지돼도 바로 차단으로 단정하면 안 됨 — `core/browser.js`의 `closeBlockedDialogIfPresent()`로 "확인" 버튼을 눌러본 뒤 재확인하는 게 `core/search.js`/`core/login.js` 양쪽에 들어가 있다. **이 판정을 다시 "감지되면 즉시 throw"로 단순화하지 말 것.** (15번의 window-size 되돌림은 보수적으로 유지 중이지만, 이 발견으로 볼 때 애초에 -8002 재발의 진짜 원인이 아니었을 가능성이 있다 — 확실치 않아서 되돌린 채로 둠.)
+
 ## 아직 안 된 것 / 의도적으로 스킵한 것
 
 - **로그인 성공 이후 검색→폴링→선점까지 이어지는 end-to-end를 Electron GUI에서 실제로 돌려본 적 없음.** `npx electron .`로 (1) `launchBrowser()`→(2) 자격증명 로드/다이얼로그→(3) `login()` 실패 처리→(4) `app:ended`/재시도 버튼까지는 실측 확인함(2026-11-10, 일부러 틀린 비밀번호로 로그인 실패 경로 재현 + CDP로 재시도 버튼 클릭까지 검증). 하지만 **로그인 성공 이후**(검색 폼 입력→목록→폴링→선점)는 여전히 미검증 — 실사용 전에 실제 계정으로 한 번은 끝까지 돌려볼 것.

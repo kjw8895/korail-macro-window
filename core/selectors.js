@@ -17,5 +17,6 @@ module.exports = {
   reservationDetailUrlFragment: '/ticket/reservation/detail',
   ktxFilterButtonText: 'KTX/KTX-산천',
   blockedTextPattern: /CODE\s*:\s*-?\d+|매크로, 개발자도구/,
+  blockedDialogConfirmButton: 'button:has-text("확인")',
   loginErrorTextPattern: /비밀번호|일치하지|확인해|잠금|오류/,
 };

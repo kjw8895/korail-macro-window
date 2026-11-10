@@ -78,4 +78,24 @@ async function closePopupIfPresent(page) {
   }
 }
 
-module.exports = { launchBrowser, closePopupIfPresent, ChromeNotFoundError };
+// "안내 메시지"(CODE:-NNNN, "매크로, 개발자도구..." 문구) 팝업은 겉보기와 달리 진짜 서버
+// 차단이 아니라 닫을 수 있는 경고창이다 — 사용자 실측(2026-11-10, korail-macro CLI에서
+// 먼저 확인): 떠 있을 때 "확인"을 빠르게 누르면 그 밑에 있던 실제 조회 결과가 정상적으로
+// 보인다. 그래서 blockedTextPattern이 감지돼도 바로 포기하지 말고 이 함수로 한 번 닫아본 뒤
+// 재확인해야 한다 (core/search.js/core/login.js 양쪽에서 사용). 버튼이 없으면 조용히 false를
+// 반환 — 진짜 차단일 수도 있다는 뜻.
+async function closeBlockedDialogIfPresent(page) {
+  const { blockedDialogConfirmButton } = require('./selectors');
+  try {
+    const btn = page.locator(blockedDialogConfirmButton).first();
+    if (await btn.isVisible({ timeout: 2000 })) {
+      await btn.click();
+      return true;
+    }
+  } catch (e) {
+    // 버튼이 없으면 그냥 넘어간다 — 진짜 차단일 가능성
+  }
+  return false;
+}
+
+module.exports = { launchBrowser, closePopupIfPresent, closeBlockedDialogIfPresent, ChromeNotFoundError };

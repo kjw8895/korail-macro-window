@@ -1,8 +1,26 @@
-const { closePopupIfPresent } = require('./browser');
+const { closePopupIfPresent, closeBlockedDialogIfPresent } = require('./browser');
 const selectors = require('./selectors');
 
 class LoginBlockedError extends Error {}
 class LoginFailedError extends Error {}
+
+async function checkLoginState(page) {
+  return page.evaluate(
+    ({ blockedSrc, errorSrc, markerText }) => {
+      const text = document.body.innerText;
+      return {
+        blocked: new RegExp(blockedSrc).test(text),
+        hasError: new RegExp(errorSrc).test(text.slice(0, 2000)),
+        loggedIn: text.includes(markerText),
+      };
+    },
+    {
+      blockedSrc: selectors.blockedTextPattern.source,
+      errorSrc: selectors.loginErrorTextPattern.source,
+      markerText: selectors.loggedInMarkerText,
+    }
+  );
+}
 
 // NetFunnel 대기열 처리. probe 단계에서 실제 대기열이 뜬 적이 없어 미검증 상태다.
 // 혼잡 시간대에 처음 걸리면 로그/동작을 다시 확인할 것 (PLAN.md 리스크 참고).
@@ -47,21 +65,19 @@ async function login(page, { id, pw }) {
   // 로그인 자체는 성공했어도 아래 판정이 의도대로 안 될 수 있어서, 판정 전에 한 번 닫아본다.
   await closePopupIfPresent(page);
 
-  const state = await page.evaluate(
-    ({ blockedSrc, errorSrc, markerText }) => {
-      const text = document.body.innerText;
-      return {
-        blocked: new RegExp(blockedSrc).test(text),
-        hasError: new RegExp(errorSrc).test(text.slice(0, 2000)),
-        loggedIn: text.includes(markerText),
-      };
-    },
-    {
-      blockedSrc: selectors.blockedTextPattern.source,
-      errorSrc: selectors.loginErrorTextPattern.source,
-      markerText: selectors.loggedInMarkerText,
+  let state = await checkLoginState(page);
+
+  if (state.blocked) {
+    // "안내 메시지"(CODE:-NNNN) 팝업은 실제 차단이 아니라 닫을 수 있는 경고창일 수 있다 —
+    // 사용자 실측: "확인"을 누르면 그 밑의 실제 화면이 정상적으로 뜸 (2026-11-10,
+    // korail-macro CLI에서 먼저 확인 — browser.js의 closeBlockedDialogIfPresent 참고).
+    // 바로 포기하지 말고 한 번 닫아본다.
+    const dismissed = await closeBlockedDialogIfPresent(page);
+    if (dismissed) {
+      await page.waitForTimeout(1500);
+      state = await checkLoginState(page);
     }
-  );
+  }
 
   if (state.blocked) throw new LoginBlockedError('로그인 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
   if (state.loggedIn) return;

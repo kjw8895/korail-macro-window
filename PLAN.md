@@ -237,3 +237,24 @@ patchright-core로 교체한 뒤(이 문서 Phase 0.5) -8002가 해결됐다고 
 **검증:** 문법 확인 + mac에서 로그인 페이지 정상 렌더링까지 확인. 실제 Windows에서 되돌린 뒤 -8002가 다시 안 뜨는지는 사용자가 확인해줘야 함.
 
 **아직 미해결로 남은 것:** Phase 0.8이 풀려던 원래 문제(작은 창 → 반응형 레이아웃 → 로그인 "로그아웃" 마커가 숨어서 판별 불가)는 되돌림으로 인해 다시 살아있다. window-size로 풀면 안 되니, 다른 방법이 필요하다 — 예를 들어 `document.body.innerText`(렌더링/가시성에 의존) 대신 CSS 가시성과 무관한 다른 신호(쿠키, URL, `textContent` 등)로 로그인 여부를 판별하는 방향을 다음에 검토할 것. 사용자에게는 일단 "창을 너무 작게 줄이지 말아달라"는 수동 가이드로 임시 대응 중.
+
+**→ 이 절의 "window-size가 -8002 범인" 결론은 Phase 0.11 발견으로 볼 때 틀렸을 수 있다 — 아래 참고.**
+
+---
+
+## Phase 0.11 — 진짜 발견: CODE:-NNNN "안내 메시지" 팝업은 닫을 수 있는 경고창이다 (2026-11-10)
+
+`korail-macro`(CLI)에서 `browser.js`를 patchright-core 전환 시점으로 완전히 되돌렸는데도(10절) `CODE:-8002`가 똑같이 재현됨. 남은 유일한 차이(`login.js`의 추가 로직)까지 포함해서 전체를 되돌려 재테스트해도 여전히 재현 — "코드 쪽엔 더 손볼 게 없다"는 결론까지 갔었다.
+
+그런데 사용자가 직접 화면에서 "안내 메시지" 팝업(CODE:-8002, "확인" 버튼 하나)이 뜬 순간 **직접 "확인"을 빠르게 눌러보니 — 그 밑에 있던 실제 조회 결과가 정상적으로 떴다.**
+
+**이게 뜻하는 바:** 이 팝업은 서버가 요청을 거부한 "진짜 차단"이 아니라, 클라이언트 쪽에서 띄우는 경고/인터럽트성 모달이었다. `core/search.js`/`core/login.js`는 지금까지 이 텍스트(`blockedTextPattern`)가 보이면 **바로 포기하고 에러를 던졌다** — 팝업을 닫아볼 생각을 한 번도 안 했다. patchright-core 전환도, window-size 되돌림도 실제로는 이 문제의 직접적인 해결책이 아니었을 수 있다.
+
+**수정 (korail-macro CLI에서 먼저 확정, 이 프로젝트에 동일 반영):**
+- `core/browser.js`에 `closeBlockedDialogIfPresent(page)` 추가 — `selectors.blockedDialogConfirmButton`(`button:has-text("확인")`)이 보이면 클릭.
+- `core/search.js`의 `submitSearch()`: `blocked` 감지 시 바로 throw하지 않고, 먼저 닫아본 뒤 1.5초 기다리고 재확인. 그래도 blocked면 그제서야 에러.
+- `core/login.js`의 `state.blocked` 분기도 동일한 패턴 적용(아직 로그인 단계에서 이 팝업이 실제로 뜨는 걸 확인한 적은 없지만, 일관성 있게 방어 — `checkLoginState()` 헬퍼로 state 평가 로직을 묶어서 재사용).
+
+**검증:** 문법 확인 + `core-smoke-test.js` 통과(모든 core/ 모듈 정상 로드, `closeBlockedDialogIfPresent` export 확인). `korail-macro` CLI에서는 실제 Windows에서 -8002가 뜨고 자동으로 닫힌 뒤 결과가 정상적으로 나오는 것까지 사용자가 확인함. **이 프로젝트(Electron 패키징 상태)에서는 아직 Windows 재검증 전** — 다음 빌드로 확인 필요.
+
+**window-size에 대한 재평가:** Phase 0.10에서 `--window-size`를 범인으로 지목하고 되돌렸는데, 이번 발견으로 보면 그게 틀린 결론이었을 가능성이 있다. 그렇다고 바로 재도입하지는 않는다 — Patchright 공식 권고를 어기는 변경이라는 사실은 변함없고, 확실한 증거 없이 다시 넣을 이유가 없다. 작은 창 문제는 여전히 별도로 미해결 상태다.
