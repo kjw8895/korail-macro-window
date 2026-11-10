@@ -1,7 +1,10 @@
 # Phase 0 스파이크 + 이후 실제 빌드가 공유하는 electron-builder 설정.
-# 핵심: rebrowser-playwright-core는 런타임에 자기 driver/ 서브폴더를 상대경로로 참조한다.
+# 핵심: patchright-core(원래 rebrowser-playwright-core — 2026-11-10 Windows CODE:-8002
+# 문제로 교체, CLAUDE.md 참고)는 런타임에 자기 driver/ 서브폴더를 상대경로로 참조한다.
 # ASAR(기본 패키징 포맷) 안에 있으면 이 경로 해석이 깨질 수 있어서 asarUnpack으로 뺀다.
-# (SPEC.md 5절 — 이게 Phase 0가 검증하려는 핵심 리스크다.)
+# (SPEC.md 5절 — 이게 Phase 0가 검증하려는 핵심 리스크다. 단, Phase 0는
+# rebrowser-playwright-core 기준으로 검증했고 patchright-core로는 아직 재검증 안 함 —
+# PLAN.md 참고.)
 appId: com.korailmacro.window
 productName: korail-macro-window
 
@@ -19,7 +22,7 @@ files:
   - package.json
 
 asarUnpack:
-  - node_modules/rebrowser-playwright-core/**/*
+  - node_modules/patchright-core/**/*
 
 win:
   target: nsis

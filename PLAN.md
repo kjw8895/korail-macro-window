@@ -145,3 +145,17 @@ SPEC.md 6절의 워크플로를 완성형으로 작성했다: `.github/workflows
 - `rebrowser-playwright-core`의 Electron 패키징 호환성 — Phase 0에서 검증 전까지 미확인
 - headless 차단(`CODE:-4003`)이 Windows에서도 동일한지 — macOS에서만 확인됨, 재검증 필요
 - 코드서명/자동업데이트/백신 오탐 — 의도적으로 범위 밖 (SPEC.md 8절)
+
+---
+
+## Phase 0.5 — rebrowser-playwright-core → patchright-core 교체 (2026-11-10)
+
+`korail-macro`(CLI)를 실사용자가 실제 Windows 머신에서 돌려보니 조회 단계마다 `CODE:-8002`에 막힘 (전체 디버깅 기록은 `korail-macro/PLAN.md` 7절). `patchright-core` + `launchPersistentContext(viewport:null)`로 교체해서 해결됨 — 그 수정을 이 프로젝트의 `core/browser.js`에도 동일하게 반영했다.
+
+**반영한 것:**
+- `core/browser.js`: `patchright-core` + `launchPersistentContext` 패턴 (`ChromeNotFoundError` 로직은 유지)
+- `package.json`: `rebrowser-playwright-core` → `patchright-core@1.64.3`
+- `build/electron-builder.yml`: `asarUnpack` 대상을 `patchright-core`로 변경
+- `scripts/core-smoke-test.js`로 모듈 로딩 회귀 없음 확인 (mac)
+
+**아직 검증 안 됨 (중요):** Phase 0의 "Electron 패키징 + asarUnpack이 driver/ 폴더 참조를 깨지 않는지" 검증은 `rebrowser-playwright-core` 기준이었다. `patchright-core`로 바뀐 뒤 **Windows에서 패키징된 상태로 재검증한 적 없음**. `korail-macro`에서 통한 건 패키징 안 된 순수 Node CLI 기준이다 — Electron+ASAR 조합에서도 똑같이 통하는지는 별개로 확인해야 한다. 다음에 Windows 빌드를 테스트할 때 우선순위로 볼 것.

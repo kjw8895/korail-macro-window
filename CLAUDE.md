@@ -29,7 +29,7 @@ npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 | `ui/cli-adapter.js` + `ui/readline-prompt.js` | readline 기반 구현. **디버깅 폴백**, 실제 배포에 안 씀 |
 | `ui/electron/` | 실제 쓰는 구현 — `adapter.js`(IPC 요청/응답), `preload.js`(contextBridge), `renderer/`(입력폼+목록+로그 단일 페이지) |
 | `main.js` | 진입점. `BrowserWindow` 생성 → 자격증명 확인/수집 → `core/login` → `flows/searchFlow` → `flows/pollFlow` |
-| `build/electron-builder.yml` | 패키징 설정. `asarUnpack`에 `rebrowser-playwright-core` 필수 |
+| `build/electron-builder.yml` | 패키징 설정. `asarUnpack`에 `patchright-core` 필수 |
 | `.github/workflows/spike-validate.yml` | Phase 0 전용, `--dir` 빠른 패키징 검증 (수동 트리거) |
 | `.github/workflows/build-windows.yml` | 실제 릴리스 — 태그(`v*.*.*`) push 시 NSIS 설치파일 빌드 + GitHub Release 첨부 |
 | `scripts/*-smoke-test.js` | 전부 일회성 검증 스크립트지만 기록으로 남겨둠 (원 프로젝트의 `probe/`와 같은 역할) — 셀렉터/흐름이 또 깨지면 비슷한 걸 복사해서 수정하는 게 빠름 |
@@ -44,7 +44,8 @@ npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 6. **main→renderer IPC는 `invoke`가 아니라 "send로 질문 + once로 응답 대기" 패턴이다** (`ui/electron/adapter.js`의 `request()` 헬퍼). `flows/`의 각 adapter 호출은 순차적으로 await되므로 채널당 `ipcMain.once` 하나로 충분 — 동시에 두 질문이 겹칠 일이 없다. 이 전제가 깨지는 방향으로(예: 병렬 호출) 바꾸려면 리스너 방식도 같이 바꿔야 한다(once → on + 상관관계 ID).
 7. **`core/logger.js`/`core/config.js` 둘 다 `app.getPath('userData')` 기준 경로를 쓴다** — `__dirname`이나 `process.cwd()`를 다시 쓰면 안 됨. ASAR 패키지 안에서 그 경로들은 읽기 전용 가상 경로라 파일을 못 쓴다.
 8. **headless 모드는 macOS에서만 차단 확인됐다 (`CODE:-4003`, 원 프로젝트).** Windows에서 재검증한 적 없음 — 그렇다고 임의로 `headless:true`로 바꾸지 말 것, 검증 전까진 원 프로젝트와 동일하게 `headless:false` 고정.
-9. **Electron/electron-builder 버전은 정확히 고정돼 있다** (`package.json`에 `^` 없음 — `electron: "45.2.3"`, `electron-builder: "26.18.0"`, `rebrowser-playwright-core: "1.64.102"`). 임의로 올리지 말 것 — Phase 0에서 이 조합으로 패키징 검증했고, 버전 올리면 재검증 필요.
+9. **Electron/electron-builder 버전은 정확히 고정돼 있다** (`package.json`에 `^` 없음 — `electron: "45.2.3"`, `electron-builder: "26.18.0"`, `patchright-core: "1.64.3"`). 임의로 올리지 말 것 — Phase 0에서 이 조합(단, 그때는 rebrowser-playwright-core 기준)으로 패키징 검증했고, 버전 올리면 재검증 필요.
+10. **`core/browser.js`는 `rebrowser-playwright-core`가 아니라 `patchright-core`를 쓴다 (2026-11-10 교체).** `korail-macro`(CLI)를 실사용자가 실제 Windows 머신에서 돌려보니 `rebrowser-playwright-core`로는 조회 단계마다 `CODE:-8002`(사람이 수동으로 F12 눌러도 뜨는 것과 동일한 범용 탐지)에 막혔다 — mac에서는 재현 안 됨, Chrome 커맨드라인 41개 플래그 diff도 100% 동일, Chrome 정책도 무관함을 확인. `patchright-core` + `chromium.launchPersistentContext(userDataDir, {channel:'chrome', headless:false, viewport:null})` 패턴(Patchright 공식 권장, `chromium.launch()`+`newPage()` 아님)으로 바꾸니 해결됨 (`korail-macro/PLAN.md` 7절에 전체 디버깅 기록 있음). **이 프로젝트(Electron 패키징 상태)에서는 아직 Windows에서 재검증 안 함** — `korail-macro`(순수 Node CLI) 기준으로만 검증됐다. electron-builder로 패키징한 뒤에도 `patchright-core`의 `driver/` 폴더 참조가 정상 동작하는지(Phase 0가 `rebrowser-playwright-core` 기준으로만 확인했던 것과 같은 종류의 리스크)는 미확인 — Windows 빌드로 실제 돌려볼 때 우선순위로 확인할 것.
 
 ## 아직 안 된 것 / 의도적으로 스킵한 것
 
