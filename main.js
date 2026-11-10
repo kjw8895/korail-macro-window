@@ -129,6 +129,11 @@ app.whenReady().then(() => {
 
   win.webContents.once('did-finish-load', startCycle);
   ipcMain.on('app:retry', startCycle);
+
+  // "앱 종료" 버튼 (2026-11-10) — 창의 X 버튼으로 닫는 것과 동일하게 app.quit()을 부른다.
+  // win.close()가 'closed' 이벤트를 발생시켜 진행 중이던 browser.close()도 기존 로직
+  // (closedByWindow)으로 그대로 처리된다.
+  ipcMain.on('app:quit', () => app.quit());
 });
 
 app.on('window-all-closed', () => {

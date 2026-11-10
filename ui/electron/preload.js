@@ -32,4 +32,7 @@ contextBridge.exposeInMainWorld('korailAPI', {
   // "다시 시작" 버튼을 보여줄 시점이다.
   onAppEnded: (cb) => ipcRenderer.on('app:ended', () => cb()),
   retryApp: () => ipcRenderer.send('app:retry'),
+
+  // "앱 종료" 버튼 (2026-11-10) — 창의 X 버튼으로 닫는 것과 동일하게 app.quit()을 부른다.
+  quitApp: () => ipcRenderer.send('app:quit'),
 });

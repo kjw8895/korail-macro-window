@@ -140,3 +140,8 @@ document.getElementById('retry-button').addEventListener('click', () => {
   appendLog('--- 다시 시작 ---', false);
   window.korailAPI.retryApp();
 });
+
+// --- 앱 종료 --- 창의 X 버튼으로 닫는 것과 동일하게 동작한다 (2026-11-10).
+document.getElementById('quit-button').addEventListener('click', () => {
+  window.korailAPI.quitApp();
+});

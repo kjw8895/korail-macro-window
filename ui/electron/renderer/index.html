@@ -5,7 +5,10 @@
 <title>KTX 취소표 감시·선점</title>
 <style>
   body { font-family: -apple-system, "Malgun Gothic", sans-serif; margin: 0; padding: 16px; background: #f5f5f5; }
-  h1 { font-size: 18px; margin: 0 0 16px; }
+  .title-bar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }
+  h1 { font-size: 18px; margin: 0; }
+  #quit-button { background: #b71c1c; }
+  #quit-button:hover { background: #8e1515; }
   h2 { font-size: 14px; margin: 0 0 8px; color: #333; }
   section { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
   label { display: block; margin-bottom: 8px; font-size: 13px; }
@@ -25,7 +28,10 @@
 </style>
 </head>
 <body>
-  <h1>KTX 취소표 감시·선점</h1>
+  <div class="title-bar">
+    <h1>KTX 취소표 감시·선점</h1>
+    <button id="quit-button">앱 종료</button>
+  </div>
 
   <section id="notice-section">
     <h2>사용 전 꼭 확인하세요</h2>

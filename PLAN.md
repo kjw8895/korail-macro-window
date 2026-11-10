@@ -289,3 +289,11 @@ Phase 0.12의 중지/다시 시작에 이어서, 폴링 중인 열차를 포기�
 **검증:** mock page로 `pollUntilAvailable`을 직접 돌려서 (1) `cancel()` 호출 시 `{cancelled:true}`로 바로 반환되는지, (2) **일시정지된 상태에서 `cancel()`을 호출해도 데드락 없이 즉시 반환되는지** 둘 다 확인함. CDP로 렌더러에 `#poll-back-button`이 올바른 텍스트로 존재하는 것도 확인.
 
 **아직 검증 안 된 것:** 실제 로그인 세션에서 폴링 중 이 버튼을 눌렀을 때 정말 검색 화면(`route-form`)으로 돌아가서 재검색이 되는지는 실사용 전. 특히 `runInteractiveSearch`가 내부적으로 `page.goto('.../ticket/main')`부터 다시 하므로, 폴링 중이던 page 상태(폴링 대상 열차 조회 결과 화면)에서 벗어나는 전환 자체는 기존 코드 경로 그대로라 위험은 낮다고 보지만, 실측 전까진 가정이다.
+
+---
+
+## Phase 0.14 — "앱 종료" 버튼 (2026-11-10)
+
+제목 옆에 "앱 종료" 버튼 추가 — `ipcMain.on('app:quit', () => app.quit())`. 창 X 버튼으로 닫는 것과 동작이 완전히 같다(별도 정리 로직 안 만들고 기존 'closed' 이벤트 경로를 그대로 탄다).
+
+**검증:** `npx electron --remote-debugging-port=...`로 띄운 뒤 CDP로 `#quit-button` 존재 확인 + 실제 클릭 → Electron 프로세스가 완전히 종료되는 것까지 확인함(`ps aux`에 더 이상 안 뜸).

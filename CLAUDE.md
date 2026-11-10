@@ -60,6 +60,8 @@ npm run build:win   # electron-builder로 Windows 설치파일 로컬 빌드
 19. **`core/browser.js`의 `isBrowserClosedError(err)`로 "사용자가 매크로용 Chrome 창을 직접 닫았을 때" 에러를 구분한다 (2026-11-10 사용자 요청).** `main.js`(login/search 단계)와 `flows/pollFlow.js`(poll/reserve 단계) 전부에서 catch 블록 맨 앞에 이 체크를 넣어서, Playwright의 원시 "Target closed"류 에러 대신 "브라우저 창이 닫혀서 중단되었습니다" 메시지를 보여준다. 새 에러 처리 분기를 추가할 때 이 체크를 빼먹지 말 것 — 사용자가 Chrome 창을 실수로 닫으면 거의 어떤 단계에서든 날 수 있는 에러다.
 20. **렌더러 상단에 `#notice-section`(사용 전 주의사항: 브라우저 창 키우기 / 직접 조작 금지)이 항상 떠 있다 (2026-11-10 추가).** 창이 작으면 로그인 판정이 깨지는 문제(15번)가 코드로는 못 고치는 상태라 사용자에게 수동으로 안내하는 것 — 코드 쪽 해법이 생기기 전까진 이 안내문을 지우지 말 것.
 
+21. **"앱 종료" 버튼(`#quit-button`, 제목 옆)이 있다 (2026-11-10 추가).** `ipcMain.on('app:quit', () => app.quit())`로 연결돼 있고, 이건 창 X 버튼으로 닫는 것과 완전히 동일하게 동작한다 — `win`의 'closed' 이벤트가 그대로 발생해서 기존 `closedByWindow` 로직(진행 중이던 브라우저 정리)이 똑같이 처리된다. `ipcMain.on('app:retry', ...)`와 달리 이건 앱 생애주기 동안 한 번만 등록하면 되는 전역 리스너라 `app.whenReady().then(...)` 안에 직접 둔다(사이클마다 다시 bind할 필요 없음, bindPollController와 다름).
+
 ## 아직 안 된 것 / 의도적으로 스킵한 것
 
 - **로그인 성공 이후 검색→폴링→선점까지 이어지는 end-to-end를 Electron GUI에서 실제로 돌려본 적 없음.** `npx electron .`로 (1) `launchBrowser()`→(2) 자격증명 로드/다이얼로그→(3) `login()` 실패 처리→(4) `app:ended`/재시도 버튼까지는 실측 확인함(2026-11-10, 일부러 틀린 비밀번호로 로그인 실패 경로 재현 + CDP로 재시도 버튼 클릭까지 검증). 하지만 **로그인 성공 이후**(검색 폼 입력→목록→폴링→선점)는 여전히 미검증 — 실사용 전에 실제 계정으로 한 번은 끝까지 돌려볼 것.
