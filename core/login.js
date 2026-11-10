@@ -25,7 +25,20 @@ async function login(page, { id, pw }) {
   await closePopupIfPresent(page);
   await waitForNetfunnelIfPresent(page);
 
-  await page.locator(selectors.loginIdInput).fill(id);
+  // 이미 로그인된 세션으로 /ticket/login에 들어오면 로그인 폼 자체가 없거나(다른 페이지로
+  // 리다이렉트) "동시 로그인" 안내처럼 세 가지 판정 패턴 어디에도 안 걸리는 화면이 뜰 수
+  // 있다 — 폼을 채우기 전에 먼저 "이미 로그인됨" 마커부터 확인해서 그 경우 바로 성공 처리한다.
+  const alreadyLoggedIn = await page
+    .evaluate((markerText) => document.body.innerText.includes(markerText), selectors.loggedInMarkerText)
+    .catch(() => false);
+  if (alreadyLoggedIn) return;
+
+  const idInput = page.locator(selectors.loginIdInput);
+  if ((await idInput.count()) === 0) {
+    throw new Error('로그인 폼을 찾을 수 없습니다 — 이미 로그인된 상태이거나 페이지 구조가 바뀌었을 수 있습니다.');
+  }
+
+  await idInput.fill(id);
   await page.locator(selectors.loginPasswordInput).fill(pw);
   await page.locator(selectors.loginSubmitButton).first().click();
   await page.waitForTimeout(3000);
@@ -49,6 +62,17 @@ async function login(page, { id, pw }) {
   if (state.blocked) throw new LoginBlockedError('로그인 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
   if (state.loggedIn) return;
   if (state.hasError) throw new LoginFailedError('로그인 실패 — 아이디/비밀번호를 확인하세요.');
+
+  // 셋 중 아무것도 안 걸리는 중간 화면("동시 로그인", 다른 세션 안내 등)일 수 있다 —
+  // 메인 페이지로 한 번 더 이동해서 실제로 로그인됐는지 재확인한다 (사용자 실측으로 발견된
+  // 케이스: 로그인 폼 제출은 정상 처리됐는데 그 직후 화면이 세 패턴 중 어디에도 안 걸림).
+  await page.goto('https://www.korail.com/ticket/main', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
+  await page.waitForTimeout(1000);
+  const loggedInAfterRecheck = await page
+    .evaluate((markerText) => document.body.innerText.includes(markerText), selectors.loggedInMarkerText)
+    .catch(() => false);
+  if (loggedInAfterRecheck) return;
+
   throw new Error('로그인 결과를 판별할 수 없습니다 — 페이지 구조가 바뀌었을 수 있습니다.');
 }
 

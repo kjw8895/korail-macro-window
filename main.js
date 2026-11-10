@@ -1,6 +1,6 @@
 // 실제 앱 진입점 (Phase 3, Phase 5에서 자격증명/Chrome 미설치 처리 추가). Phase 0 전용이었던
 // 스파이크 부트스트랩을 대체한다 — scripts/spike/electron-chrome-launch.js 자체는 기록용으로 남겨둔다.
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
 
 function createWindow() {
@@ -17,6 +17,9 @@ function createWindow() {
   return win;
 }
 
+// 반환값: 결제 대기 상태로 브라우저를 열어둔 채 끝났으면 true, 그 외(에러/취소/완주 실패)엔
+// false — false면 여기서 브라우저를 닫는다. 성공이든 실패든 함수가 끝나면 항상 호출부가
+// "다시 시작" 버튼을 띄운다 (아래 startCycle).
 async function runApp(win) {
   const { readSavedCredentials, saveCredentials } = require('./core/config');
   const { launchBrowser, ChromeNotFoundError } = require('./core/browser');
@@ -39,58 +42,79 @@ async function runApp(win) {
     return;
   }
 
-  win.on('closed', () => {
-    browser.close().catch(() => {});
-  });
+  const closedByWindow = () => browser.close().catch(() => {});
+  win.on('closed', closedByWindow);
 
-  // 저장된 자격증명이 없으면 렌더러에 다이얼로그를 띄워서 최초 1회만 입력받는다 (SPEC.md 7절).
-  let creds = readSavedCredentials();
-  if (!creds) {
-    creds = await askCredentials(win);
-    saveCredentials(creds);
-  }
-
+  let keepBrowserOpen = false;
   try {
-    await login(page, { id: creds.KORAIL_ID, pw: creds.KORAIL_PW });
-    adapter.reportStatus('[login] 성공');
-  } catch (err) {
-    if (err instanceof LoginBlockedError) {
-      adapter.reportError(`[login] 안티매크로 차단: ${err.message}`);
-    } else if (err instanceof LoginFailedError) {
-      adapter.reportError(`[login] 자격증명 오류: ${err.message}`);
-    } else {
-      adapter.reportError(`[login] 알 수 없는 오류: ${err.message}`);
+    // 저장된 자격증명이 없으면 렌더러에 다이얼로그를 띄워서 최초 1회만 입력받는다 (SPEC.md 7절).
+    let creds = readSavedCredentials();
+    if (!creds) {
+      creds = await askCredentials(win);
+      saveCredentials(creds);
     }
-    await browser.close();
-    return;
-  }
 
-  let selected = null;
-  try {
-    selected = await runInteractiveSearch(page, adapter);
-  } catch (err) {
-    adapter.reportError(`[search] 오류: ${err.message}`);
-  }
-
-  if (selected) {
     try {
-      const result = await runPollFlow(page, selected, adapter);
-      if (result && result.reservation) {
-        adapter.reportStatus('[main] 결제 화면이 열려 있습니다. 브라우저에서 직접 결제를 완료하세요.');
-      }
+      await login(page, { id: creds.KORAIL_ID, pw: creds.KORAIL_PW });
+      adapter.reportStatus('[login] 성공');
     } catch (err) {
-      // runPollFlow가 이미 adapter.reportError로 내용을 출력함
+      if (err instanceof LoginBlockedError) {
+        adapter.reportError(`[login] 안티매크로 차단: ${err.message}`);
+      } else if (err instanceof LoginFailedError) {
+        adapter.reportError(`[login] 자격증명 오류: ${err.message}`);
+      } else {
+        adapter.reportError(`[login] 알 수 없는 오류: ${err.message}`);
+      }
+      return;
+    }
+
+    let selected = null;
+    try {
+      selected = await runInteractiveSearch(page, adapter);
+    } catch (err) {
+      adapter.reportError(`[search] 오류: ${err.message}`);
+    }
+
+    if (selected) {
+      try {
+        const result = await runPollFlow(page, selected, adapter);
+        if (result && result.reservation) {
+          adapter.reportStatus('[main] 결제 화면이 열려 있습니다. 브라우저에서 직접 결제를 완료하세요.');
+          keepBrowserOpen = true;
+        }
+      } catch (err) {
+        // runPollFlow가 이미 adapter.reportError로 내용을 출력함
+      }
+    }
+  } finally {
+    win.removeListener('closed', closedByWindow);
+    if (!keepBrowserOpen) {
+      await browser.close().catch(() => {});
+    } else {
+      // 결제 대기 중엔 창을 닫으면 브라우저도 같이 닫는다 (사용자가 결제를 포기하고 끈 것으로 간주).
+      win.once('closed', closedByWindow);
     }
   }
 }
 
 app.whenReady().then(() => {
   const win = createWindow();
-  win.webContents.once('did-finish-load', () => {
-    runApp(win).catch((err) => {
+
+  // runApp이 성공/실패/취소 어느 경로로 끝나든 한 사이클이 끝나면 렌더러에 "다시 시작" 버튼을
+  // 띄운다 — 에러 후 멈춰서 재실행(exe 재시작)밖에 방법이 없던 문제 수정 (사용자 지적).
+  async function startCycle() {
+    try {
+      await runApp(win);
+    } catch (err) {
       console.error('[main] 처리되지 않은 오류:', err);
-    });
-  });
+    }
+    if (!win.isDestroyed()) {
+      win.webContents.send('app:ended');
+    }
+  }
+
+  win.webContents.once('did-finish-load', startCycle);
+  ipcMain.on('app:retry', startCycle);
 });
 
 app.on('window-all-closed', () => {

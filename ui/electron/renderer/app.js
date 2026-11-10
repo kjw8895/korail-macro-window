@@ -100,3 +100,18 @@ document.getElementById('jitter-submit').addEventListener('click', () => {
 // --- 상태/에러 로그 ---
 window.korailAPI.onStatus((line) => appendLog(line, false));
 window.korailAPI.onError((line) => appendLog(line, true));
+
+// --- 다시 시작 --- 한 사이클이 끝나면(성공/실패/취소 무관) "다시 시작" 버튼을 띄운다.
+// 에러 후 멈춰서 exe 재실행밖에 방법이 없던 문제 수정 (사용자 지적, 2026-11-10).
+const sectionIds = ['credentials-section', 'route-form', 'results-section', 'seat-pref-section', 'jitter-section'];
+
+window.korailAPI.onAppEnded(() => {
+  document.getElementById('retry-button').hidden = false;
+});
+
+document.getElementById('retry-button').addEventListener('click', () => {
+  document.getElementById('retry-button').hidden = true;
+  sectionIds.forEach((id) => { document.getElementById(id).hidden = true; });
+  appendLog('--- 다시 시작 ---', false);
+  window.korailAPI.retryApp();
+});

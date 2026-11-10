@@ -22,4 +22,9 @@ contextBridge.exposeInMainWorld('korailAPI', {
 
   onStatus: (cb) => ipcRenderer.on('status:report', (_e, line) => cb(line)),
   onError: (cb) => ipcRenderer.on('error:report', (_e, line) => cb(line)),
+
+  // 한 사이클(로그인~검색~폴링)이 끝나면(성공/실패/취소 무관) main이 이걸 보낸다 —
+  // "다시 시작" 버튼을 보여줄 시점이다.
+  onAppEnded: (cb) => ipcRenderer.on('app:ended', () => cb()),
+  retryApp: () => ipcRenderer.send('app:retry'),
 });
