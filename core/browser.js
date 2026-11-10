@@ -19,7 +19,13 @@ const fs = require('node:fs');
 // 추가된, SPEC.md가 명시적으로 허용한 변경.)
 class ChromeNotFoundError extends Error {}
 
-// headless/고정 userAgent/고정 viewport 설정하지 말 것 — Patchright 공식 권장사항.
+// headless/고정 userAgent/고정 viewport(Playwright의 viewport 옵션) 설정하지 말 것 —
+// Patchright 공식 권장사항. 단, 창이 작으면(사용자 실측: 작게 하면 재현, 크게 하면 안 됨)
+// 코레일 사이트가 반응형 레이아웃으로 전환되면서 헤더의 "로그아웃" 마커가 접힌 메뉴 안으로
+// 숨어서 core/login.js의 판정이 전부 실패한다 (2026-11-10) — 그래서 네이티브 --window-size
+// 플래그로 창 자체를 충분히 크게 띄운다. 이건 viewport 옵션(CDP로 뷰포트만 따로 지정 —
+// 실제 창 크기와 어긋나서 탐지 신호가 될 수 있음)과 달리 실제 창 크기 자체를 키우는
+// 것이라 Patchright 권고와 충돌하지 않는다.
 // launchPersistentContext는 매번 새 임시 프로필을 쓰고(userDataDir), close() 후 지운다.
 async function launchBrowser() {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'korail-macro-window-'));
@@ -29,6 +35,7 @@ async function launchBrowser() {
       channel: 'chrome',
       headless: false,
       viewport: null,
+      args: ['--window-size=1280,900'],
     });
   } catch (err) {
     if (/Chromium distribution '.*' is not found/i.test(err.message)) {
