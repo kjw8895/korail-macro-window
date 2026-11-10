@@ -211,3 +211,13 @@ Phase 0.7의 팝업 이론도 틀렸다. 사용자가 구글 비밀번호 저장
 **수정:** `launchPersistentContext` 옵션에 `args: ['--window-size=1280,900']` 추가. `viewport: null`(Patchright 권장, 유지)과는 별개 — `viewport` 옵션은 CDP로 뷰포트만 따로 지정해서 실제 창 크기와 어긋나게 만드는 것(탐지 신호 가능성 있어 금지), `--window-size`는 네이티브 창 크기 자체를 키우는 것이라 Patchright 권고와 충돌하지 않는다. `korail-macro/src/browser.js`에도 동일하게 반영.
 
 **검증:** mac에서 `launchBrowser()` 호출 후 `window.innerWidth/innerHeight`가 1280x757(900에서 Chrome 자체 UI 높이 제외)로 뜨는 것 확인, 로그인 페이지(`#id` 입력창)도 정상 렌더링되는 것까지 확인. 실제 로그인 성공 후 "로그아웃" 마커가 이 크기에서 보이는지는 (규칙 7번 때문에) 직접 로그인해서 확인 안 함 — 사용자가 다음 Windows 빌드로 최종 확인해줘야 한다.
+
+---
+
+## Phase 0.9 — NSIS 설치파일이 oneClick이라 실행파일을 못 찾는 문제 (2026-11-10)
+
+사용자가 setup.exe로 설치했는데 "설치 끝나니깐 실행이 됐다" — 설치 과정에서 경로를 묻는 화면 없이 바로 끝나고 앱이 자동 실행됨. 이건 electron-builder NSIS 타겟의 기본값(`oneClick: true`) 동작이다 — 설치 경로를 안 보여주고 `%LOCALAPPDATA%\Programs\korail-macro-window\`에 조용히 설치한 뒤 바로 실행만 시킨다. 사용자는 실행파일을 직접 볼 수 있는 디렉토리를 원함.
+
+**수정:** `build/electron-builder.yml`에 `nsis: { oneClick: false, allowToChangeInstallationDirectory: true }` 추가 — 이제 설치 마법사가 뜨고, 설치 경로를 확인/변경할 수 있고, 그 경로에 실행파일이 보인다.
+
+**검증 상태:** YAML 파싱만 확인함 (`js-yaml`로 구조 확인). 실제 Windows에서 이 설정으로 빌드한 설치파일이 마법사 화면을 제대로 띄우는지는 다음 CI 빌드 + 사용자 재테스트로 확인해야 함.
