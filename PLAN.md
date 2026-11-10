@@ -159,3 +159,24 @@ SPEC.md 6절의 워크플로를 완성형으로 작성했다: `.github/workflows
 - `scripts/core-smoke-test.js`로 모듈 로딩 회귀 없음 확인 (mac)
 
 **아직 검증 안 됨 (중요):** Phase 0의 "Electron 패키징 + asarUnpack이 driver/ 폴더 참조를 깨지 않는지" 검증은 `rebrowser-playwright-core` 기준이었다. `patchright-core`로 바뀐 뒤 **Windows에서 패키징된 상태로 재검증한 적 없음**. `korail-macro`에서 통한 건 패키징 안 된 순수 Node CLI 기준이다 — Electron+ASAR 조합에서도 똑같이 통하는지는 별개로 확인해야 한다. 다음에 Windows 빌드를 테스트할 때 우선순위로 볼 것.
+
+---
+
+## Phase 0.6 — 로그인 폴백 + 재시작 메커니즘 (2026-11-10)
+
+사용자가 실제 Windows 패키징 빌드로 테스트하다가 두 가지를 발견/요청함:
+1. 이전 로그인 이력으로 인한 자동 로그인 상황에서 `login.js`의 세 판정 패턴(차단/성공/실패) 어디에도 안 걸려 "로그인 결과를 판별할 수 없습니다" 에러.
+2. 에러가 나면 exe를 완전히 재실행하는 것 외에 재시도할 방법이 없음.
+
+**반영한 것 (`korail-macro/src/login.js`와 동일한 수정을 `core/login.js`에도 적용):**
+- `core/login.js`: 폼 제출 전 "이미 로그인됨" 조기 반환, 제출 후 세 패턴 모두 불일치 시 `/ticket/main` 재방문으로 재확인하는 폴백.
+- `main.js`: `startCycle()`을 도입해 `did-finish-load`(최초)와 `ipcMain.on('app:retry', ...)`(이후) 양쪽에서 재사용. `runApp()`이 어떤 경로로 끝나든 `app:ended` IPC를 보내 렌더러가 재시도 버튼을 띄울 수 있게 함.
+- `ui/electron/preload.js` / `ui/electron/renderer/{app.js,index.html}`: "처음부터 다시 시작" 버튼과 `onAppEnded`/`retryApp` 브릿지 추가.
+
+**검증 방법과 결과:** `npx electron .`로 일부러 틀린 자격증명을 `app.getPath('userData')/credentials.json`에 심어서 로그인 실패 경로를 재현. `main.js`/`core/login.js`에 임시 `console.log` 계측을 넣어 각 단계가 실제로 실행되는지 추적한 뒤 제거함.
+- 로그인 실패 → `adapter.reportError` → `app:ended` → 재시도 버튼 노출까지 로그로 확인.
+- Electron을 `--remote-debugging-port`로 띄우고 `patchright-core`의 `chromium.connectOverCDP()`로 렌더러에 직접 붙어서 `#retry-button`을 클릭 → `startCycle()`이 재호출되어 새 브라우저로 두 번째 로그인 사이클이 정상적으로 다시 도는 것까지 확인함.
+
+**중간에 "먹통(hang)"으로 오인했던 삽질:** 처음엔 `~/Library/Application Support/Electron/credentials.json`에 테스트 자격증명을 심었는데, 실제 `app.getPath('userData')`는 `package.json`의 `name`(`korail-macro-window`) 기준 폴더였다. 그래서 `readSavedCredentials()`가 `null`을 반환 → 앱이 정상적으로 자격증명 다이얼로그를 띄우고 렌더러 응답을 기다리는 중이었을 뿐인데, 콘솔 로그가 하나도 안 찍혀서 코드 버그처럼 보였다. 코드 문제가 아니었음 — `CLAUDE.md` 13번에 기록.
+
+**아직 검증 안 된 것:** 로그인 **성공** 이후(검색/폴링/선점)까지 포함한 전체 end-to-end는 여전히 미검증. 사용자의 원래 "이미 로그인된 세션" 재현 테스트도 아직 못 해봄(간헐적 상황이라 의도적 재현이 어려움) — 다음에 같은 상황을 실사용 중 만나면 통과하는지 지켜봐야 함.
