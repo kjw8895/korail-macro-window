@@ -1,5 +1,5 @@
 const selectors = require('./selectors');
-const { closeBlockedDialogIfPresent } = require('./browser');
+const { closeBlockedDialogIfPresent, waitForNetfunnelIfPresent } = require('./browser');
 
 async function selectStation(page, which, name) {
   const trigger = which === 'start' ? selectors.stationStartTrigger : selectors.stationEndTrigger;
@@ -52,6 +52,11 @@ async function setDateTime(page, { year, month, day, hour }) {
 async function submitSearch(page) {
   await page.locator(selectors.searchButton).first().click();
   await page.waitForTimeout(3000);
+
+  // 혼잡할 때(명절 등) 조회 버튼을 누른 직후 NetFunnel 대기열로 넘어갈 수 있다 — 바로 결과가
+  // 없다고 단정하지 않고 먼저 대기열이 풀릴 때까지 기다린다 (2026-11-10 사용자 지적, 기존엔
+  // core/login.js에만 있었음).
+  await waitForNetfunnelIfPresent(page);
 
   let blocked = await page
     .evaluate((pattern) => new RegExp(pattern).test(document.body.innerText), selectors.blockedTextPattern.source)

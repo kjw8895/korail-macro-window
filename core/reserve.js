@@ -1,4 +1,5 @@
 const selectors = require('./selectors');
+const { closeBlockedDialogIfPresent } = require('./browser');
 
 class SeatNoLongerAvailableError extends Error {}
 class ReservationFlowError extends Error {}
@@ -43,6 +44,17 @@ async function reserveSeat(page, { trainNumber, seatLabel }) {
     if (dialogMessage) {
       throw new SeatNoLongerAvailableError(`예매 중 안내창: ${dialogMessage}`);
     }
+
+    // "안내 메시지"(CODE:-NNNN) 팝업은 실제 차단이 아니라 닫을 수 있는 경고창일 수 있다 —
+    // 이 단계는 찾은 좌석을 실제로 홀드하는 가장 중요한 지점이라, URL 판정 전에 한 번
+    // 닫아보고 재확인한다 (2026-11-10, browser.js의 closeBlockedDialogIfPresent 참고).
+    if (!page.url().includes(selectors.reservationDetailUrlFragment)) {
+      const dismissed = await closeBlockedDialogIfPresent(page);
+      if (dismissed) {
+        await page.waitForTimeout(1500);
+      }
+    }
+
     if (!page.url().includes(selectors.reservationDetailUrlFragment)) {
       throw new ReservationFlowError(`예상치 못한 페이지로 이동함: ${page.url()}`);
     }

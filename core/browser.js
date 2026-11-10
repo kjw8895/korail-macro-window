@@ -107,10 +107,29 @@ function isBrowserClosedError(err) {
   return /has been closed|Target closed|Target page, context or browser has been closed/i.test(err?.message || '');
 }
 
+// NetFunnel 대기열 처리. 원래 core/login.js에만 있었는데(2026-11-10까지), 혼잡할 때 조회/폴링
+// 도중에도 대기열에 걸릴 수 있다는 걸 사용자가 지적해서 공용으로 뺐다 — core/search.js의
+// submitSearch(), core/poll.js의 폴링 루프 양쪽에서도 쓴다. page.goto/reload 직후 아무 데서나
+// 불러도 된다. probe 단계에서 실제 대기열이 뜬 적이 없어 미검증 상태다 — 혼잡 시간대에
+// 처음 걸리면 로그/동작을 다시 확인할 것 (PLAN.md 리스크 참고).
+async function waitForNetfunnelIfPresent(page, timeoutMs = 5 * 60 * 1000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const waiting = await page
+      .evaluate(() => /대기열|접속 대기|waiting room/i.test(document.body.innerText))
+      .catch(() => false);
+    if (!waiting) return;
+    console.log('[netfunnel] 대기열 감지됨, 10초 후 재확인');
+    await page.waitForTimeout(10000);
+  }
+  throw new Error('NetFunnel 대기열이 제한 시간 내에 풀리지 않았습니다.');
+}
+
 module.exports = {
   launchBrowser,
   closePopupIfPresent,
   closeBlockedDialogIfPresent,
   isBrowserClosedError,
+  waitForNetfunnelIfPresent,
   ChromeNotFoundError,
 };

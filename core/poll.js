@@ -1,5 +1,5 @@
 const { parseResults } = require('./search');
-const { closeBlockedDialogIfPresent } = require('./browser');
+const { closeBlockedDialogIfPresent, waitForNetfunnelIfPresent } = require('./browser');
 const selectors = require('./selectors');
 
 class PollBlockedError extends Error {}
@@ -61,6 +61,10 @@ async function evaluateBlockedOrExpired(page) {
 }
 
 async function checkBlockedOrExpired(page) {
+  // 혼잡할 때(명절 등) 새로고침마다 NetFunnel 대기열로 튈 수 있다 — 바로 "차단"이나
+  // "열차 없음"으로 판단하지 않고 먼저 대기열이 풀릴 때까지 기다린다 (2026-11-10 사용자 지적).
+  await waitForNetfunnelIfPresent(page);
+
   let state = await evaluateBlockedOrExpired(page);
 
   if (state.blocked) {

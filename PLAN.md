@@ -297,3 +297,17 @@ Phase 0.12의 중지/다시 시작에 이어서, 폴링 중인 열차를 포기�
 제목 옆에 "앱 종료" 버튼 추가 — `ipcMain.on('app:quit', () => app.quit())`. 창 X 버튼으로 닫는 것과 동작이 완전히 같다(별도 정리 로직 안 만들고 기존 'closed' 이벤트 경로를 그대로 탄다).
 
 **검증:** `npx electron --remote-debugging-port=...`로 띄운 뒤 CDP로 `#quit-button` 존재 확인 + 실제 클릭 → Electron 프로세스가 완전히 종료되는 것까지 확인함(`ps aux`에 더 이상 안 뜸).
+
+---
+
+## Phase 0.15 — NetFunnel 대기열 처리를 core/login.js뿐 아니라 core/search.js/core/poll.js에도 확장 (2026-11-10)
+
+`korail-macro`(CLI)에서 먼저 확정된 수정(이 문서와 짝인 `korail-macro/PLAN.md` 12절 참고)을 그대로 반영. 사용자 질문: "코레일 열차 조회 시 동시접속자가 많으면 대기상태에 걸리는데 이 부분 고려가 됐어?" — 확인해보니 `waitForNetfunnelIfPresent()`가 `core/login.js`에만 있었다. `networkidle`은 대기열 페이지 자체의 초기 로드만 기다리는 것이라 실제 대기 시간(몇 분~몇십 분)은 전혀 커버하지 못함.
+
+**수정:**
+- `waitForNetfunnelIfPresent()`를 `core/login.js`에서 `core/browser.js`로 옮겨서 공용 함수로 만듦.
+- `core/search.js`의 `submitSearch()`: 조회 버튼 클릭 후, 차단 판정 전에 호출.
+- `core/poll.js`의 `checkBlockedOrExpired()`: 매 `page.reload()` 직후 호출.
+- `core/reserve.js`: "예매" 버튼 클릭 후 URL 판정 전에 `closeBlockedDialogIfPresent()` 추가 — Phase 0.11에서 login.js/search.js에만 들어가고 poll.js/reserve.js엔 빠져 있던 걸 이번에 같이 발견해서 메움(찾은 좌석을 홀드하는 가장 중요한 단계라 특히 중요).
+
+**검증:** 문법 확인 + `core-smoke-test.js` 통과(모든 core/ 모듈 정상 로드, `waitForNetfunnelIfPresent` export 확인). 실제 대기열이 뜬 상황 자체는 여전히 미검증 — 다음 혼잡 시간대(명절 등)에 실사용하면서 확인해야 함.
