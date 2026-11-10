@@ -221,3 +221,19 @@ Phase 0.7의 팝업 이론도 틀렸다. 사용자가 구글 비밀번호 저장
 **수정:** `build/electron-builder.yml`에 `nsis: { oneClick: false, allowToChangeInstallationDirectory: true }` 추가 — 이제 설치 마법사가 뜨고, 설치 경로를 확인/변경할 수 있고, 그 경로에 실행파일이 보인다.
 
 **검증 상태:** YAML 파싱만 확인함 (`js-yaml`로 구조 확인). 실제 Windows에서 이 설정으로 빌드한 설치파일이 마법사 화면을 제대로 띄우는지는 다음 CI 빌드 + 사용자 재테스트로 확인해야 함.
+
+---
+
+## Phase 0.10 — Phase 0.8의 --window-size가 CODE:-8002를 재유발 (2026-11-10)
+
+이 빌드로 사용자가 조회했는데 다시 `CODE:-8002`("개발자도구 켠 것처럼" 차단)에 막힘. CLI(`korail-macro`)도 재테스트했는데 **동일하게 재현됨** — Electron 패키징 문제가 아니라 양쪽이 공유하는 `browser.js`/`core/browser.js` 코드 자체의 문제라는 뜻.
+
+patchright-core로 교체한 뒤(이 문서 Phase 0.5) -8002가 해결됐다고 확인했었고, 그 뒤 바뀐 건 Phase 0.8의 `args: ['--window-size=1280,900']` 추가뿐이었다. 이게 범인으로 결론.
+
+**결론/교훈:** Patchright는 "headless/고정 viewport/커스텀 args를 건드리지 말라"고 명시적으로 권고하는데, 단순히 창 크기만 지정하는 것처럼 보이는 플래그 하나를 추가한 것만으로도 "사람처럼 보이는" launch 지문이 깨져서 탐지에 다시 걸렸다. **"이 정도는 괜찮겠지"로 Patchright의 권고를 부분적으로 어기지 말 것** — 전부 아니면 전무로 취급해야 한다.
+
+**수정:** `core/browser.js`에서 `args: ['--window-size=1280,900']` 제거, `launchPersistentContext` 옵션을 Phase 0.5 상태(`channel:'chrome', headless:false, viewport:null`만)로 완전히 되돌림. `korail-macro/src/browser.js`도 동일하게 되돌림.
+
+**검증:** 문법 확인 + mac에서 로그인 페이지 정상 렌더링까지 확인. 실제 Windows에서 되돌린 뒤 -8002가 다시 안 뜨는지는 사용자가 확인해줘야 함.
+
+**아직 미해결로 남은 것:** Phase 0.8이 풀려던 원래 문제(작은 창 → 반응형 레이아웃 → 로그인 "로그아웃" 마커가 숨어서 판별 불가)는 되돌림으로 인해 다시 살아있다. window-size로 풀면 안 되니, 다른 방법이 필요하다 — 예를 들어 `document.body.innerText`(렌더링/가시성에 의존) 대신 CSS 가시성과 무관한 다른 신호(쿠키, URL, `textContent` 등)로 로그인 여부를 판별하는 방향을 다음에 검토할 것. 사용자에게는 일단 "창을 너무 작게 줄이지 말아달라"는 수동 가이드로 임시 대응 중.
