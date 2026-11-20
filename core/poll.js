@@ -85,6 +85,44 @@ async function checkBlockedOrExpired(page) {
   }
 }
 
+// 새로고침 직후 결과 목록이 아직 안 그려졌거나(networkidle이 렌더링보다 먼저 끝나는 경우),
+// 대기열/오류 같은 중간 화면이 잠깐 뜬 경우에도 "열차 없음"으로 단정해 폴링 전체를 끝내지 않도록
+// 목록을 기다리고 몇 번 재시도한 뒤에야 TrainNotFoundError를 던진다 (2026-11-20, 새로고침 반복
+// 중 한 번의 빈 응답으로 폴링이 종료된 사례). 끝내 못 찾으면 원인 분석용으로 화면 상태를 남긴다.
+const FIND_RETRIES = 4;
+
+async function dumpNotFound(page, trainNumber, trains) {
+  try {
+    const { logError, logFile } = require('./logger');
+    const path = require('node:path');
+    const text = await page.evaluate(() => document.body.innerText).catch((e) => `ERR ${e.message}`);
+    logError(
+      `[poll] 열차 ${trainNumber} 미발견 진단 url=${page.url()} 파싱된 열차=${JSON.stringify(trains.map((t) => t.trainNumber))} 본문앞부분=${JSON.stringify(text.slice(0, 300))}`
+    );
+    const png = path.join(path.dirname(logFile), `poll-notfound-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
+    await page.screenshot({ path: png }).catch(() => {});
+    logError(`[poll] 스크린샷 저장: ${png}`);
+  } catch (e) {
+    // 진단 실패가 본 에러를 가리면 안 된다
+  }
+}
+
+async function findTrainWithRetry(page, trainNumber) {
+  let trains = [];
+  for (let i = 1; i <= FIND_RETRIES; i += 1) {
+    await page.waitForSelector(selectors.resultRow, { timeout: 10000 }).catch(() => {});
+    trains = await parseResults(page);
+    const target = trains.find((t) => (t.trainNumber || '').trim() === trainNumber.trim());
+    if (target) return target;
+    if (i < FIND_RETRIES) {
+      await page.waitForTimeout(2000);
+      await checkBlockedOrExpired(page); // 대기열/차단/세션만료 재확인
+    }
+  }
+  await dumpNotFound(page, trainNumber, trains);
+  throw new TrainNotFoundError(`열차 ${trainNumber}을(를) 결과에서 찾을 수 없습니다 (스케줄 변경/운행 종료 가능).`);
+}
+
 // page.reload()가 직전 조회 조건(역/날짜/KTX 필터)을 그대로 유지한다는 걸 실측으로 확인함
 // (probe/48) — 매번 폼을 다시 채우지 않고 새로고침만으로 재조회한다.
 //
@@ -121,13 +159,8 @@ async function pollUntilAvailable(page, { trainNumber, seatLabel }, options = {}
     await page.reload({ waitUntil: 'networkidle', timeout: 60000 });
     await checkBlockedOrExpired(page);
 
-    const trains = await parseResults(page);
+    const target = await findTrainWithRetry(page, trainNumber);
     const renderMs = Date.now() - cycleStartedAt;
-    const target = trains.find((t) => (t.trainNumber || '').trim() === trainNumber.trim());
-
-    if (!target) {
-      throw new TrainNotFoundError(`열차 ${trainNumber}을(를) 결과에서 찾을 수 없습니다 (스케줄 변경/운행 종료 가능).`);
-    }
 
     const seat = target.seats.find((s) => (!seatLabel || s.label.startsWith(seatLabel)) && s.available);
     if (seat) {

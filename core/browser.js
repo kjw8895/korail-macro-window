@@ -113,15 +113,27 @@ function isBrowserClosedError(err) {
 // 불러도 된다. probe 단계에서 실제 대기열이 뜬 적이 없어 미검증 상태다 — 혼잡 시간대에
 // 처음 걸리면 로그/동작을 다시 확인할 것 (PLAN.md 리스크 참고).
 async function waitForNetfunnelIfPresent(page, timeoutMs = 5 * 60 * 1000) {
+  const { logEvent } = require('./logger');
   const start = Date.now();
+  let detected = false;
   while (Date.now() - start < timeoutMs) {
     const waiting = await page
-      .evaluate(() => /대기열|접속 대기|waiting room/i.test(document.body.innerText))
+      // "서비스 연결대기 중입니다 / 현재 사용자가 많아 대기 중이며..." 모달 (2026-11-20 실측 —
+      // 기존 패턴 "대기열|접속 대기"로는 이 화면이 안 잡혀서 폴링이 TrainNotFoundError로 종료됨)
+      .evaluate(() => /대기열|접속 대기|waiting room|연결\s*대기|사용자가 많아 대기/i.test(document.body.innerText))
       .catch(() => false);
-    if (!waiting) return;
-    console.log('[netfunnel] 대기열 감지됨, 10초 후 재확인');
-    await page.waitForTimeout(10000);
+    if (!waiting) {
+      if (detected) logEvent(`[netfunnel] 대기열 통과 — ${Math.round((Date.now() - start) / 100) / 10}초 대기 후 풀림 (url=${page.url()})`);
+      return;
+    }
+    if (!detected) {
+      detected = true;
+      logEvent(`[netfunnel] 대기열 감지됨 — 풀릴 때까지 대기 (url=${page.url()})`);
+    }
+    // 이 모달은 보통 1초 안팎에 자동으로 풀린다(실측) — 짧은 간격으로 확인해서 풀리자마자 이어간다.
+    await page.waitForTimeout(1000);
   }
+  logEvent(`[netfunnel] 대기열이 ${Math.round(timeoutMs / 1000)}초 안에 풀리지 않아 포기`);
   throw new Error('NetFunnel 대기열이 제한 시간 내에 풀리지 않았습니다.');
 }
 

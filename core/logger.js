@@ -28,4 +28,11 @@ function logError(line) {
   });
 }
 
-module.exports = { log, logError, logFile };
+// 에러는 아니지만 사후 확인이 필요한 이벤트(예: 대기열 감지/통과)용 — 콘솔 + 로그 파일 둘 다 기록한다.
+function logEvent(line) {
+  const full = `[${timestamp()}] ${line}`;
+  console.log(full);
+  fs.appendFile(logFile, full + '\n', () => {});
+}
+
+module.exports = { log, logError, logEvent, logFile };
