@@ -39,16 +39,24 @@ jobs:
           $sizeMb = [math]::Round($installer.Length / 1MB, 1)
           Write-Host "빌드 산출물: $($installer.FullName) ($sizeMb MB)"
 
-      # 태그 릴리스에서는 아래 "Attach to GitHub Release"가 exe를 첨부하므로 아티팩트 업로드가
-      # 필요 없다. exe가 ~245MB라 매번 올리면 Actions 저장 용량 한도에 걸리고, 이 스텝이 실패하면
-      # 릴리스 첨부까지 막힌다(실제로 겪음). 수동 실행(workflow_dispatch)일 때만 올리고 1일 뒤 삭제.
-      - uses: actions/upload-artifact@v4
+      # 수동 실행(workflow_dispatch)일 때는 Artifact 대신 사전 릴리스(pre-release)로 exe를 올린다.
+      # exe가 ~245MB라 Artifact로 올리면 Actions 저장 용량 한도(Free 0.5GB, 월 누적 GB-hr)에 걸려
+      # 업로드가 실패한다(실제로 겪음). Release 첨부 파일은 이 한도에 포함되지 않는다.
+      # 태그명은 dev-<실행번호>.<재시도횟수>라서 v*.*.* 태그 트리거와 겹치지 않는다.
+      - name: Publish dev pre-release
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        with:
-          name: korail-macro-window-windows
-          path: dist/*.exe
-          if-no-files-found: error
-          retention-days: 1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $installer = Get-ChildItem -Path dist -Filter "*.exe" | Select-Object -First 1
+          $tag = "dev-$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          gh release create $tag $installer.FullName `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --target "$env:GITHUB_SHA" `
+            --title "$tag (수동 빌드)" `
+            --notes "workflow_dispatch 수동 빌드 - $env:GITHUB_REF_NAME @ $env:GITHUB_SHA" `
+            --prerelease
 
       # 태그(v*.*.*) push일 때만 GitHub Release를 만들고 exe를 첨부한다.
       - name: Attach to GitHub Release
