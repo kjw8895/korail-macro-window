@@ -10,7 +10,7 @@ module.exports = {
   stationStartTrigger: 'div.ticketWrap div.start',
   stationEndTrigger: 'div.ticketWrap div.end',
   stationSearchInput: 'input[placeholder*="검색"]',
-  dateTrigger: 'div.day_start a.btn_pop',
+  dateTrigger: 'div.day_start button.btn_pop', // 2026-12-05 사이트 개편으로 a → button (probe/59)
   dateApplyButton: 'button:has-text("적용")',
   resultRow: 'li.tckList',
   reserveTrayButton: 'button.reservbtn',

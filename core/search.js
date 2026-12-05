@@ -33,7 +33,11 @@ async function setDateTime(page, { year, month, day, hour }) {
     throw new Error(`날짜 선택 실패: "${monthStr}" 달력 블록이 화면에 없습니다 (최대 약 3개월 앞까지만 지원).`);
   }
 
-  const dayLoc = monthBlock.locator('a').filter({ has: page.locator(`span.day:text-is("${day}")`) });
+  // 예매 오픈 전 날짜는 aria-disabled="true"라 눌리지 않는다 (probe/60, 2026-12-05). 걸러내지 않으면
+  // 아래 click()이 30초 시간 초과로 끝나므로, 미리 빼서 count() === 0 안내로 보낸다.
+  const dayLoc = monthBlock
+    .locator('a:not([aria-disabled="true"])')
+    .filter({ has: page.locator(`span.day:text-is("${day}")`) });
   if ((await dayLoc.count()) === 0) {
     throw new Error(`날짜 선택 실패: ${monthStr} ${day}일을 선택할 수 없습니다 (지난 날짜이거나 예매 오픈 전일 수 있음).`);
   }
