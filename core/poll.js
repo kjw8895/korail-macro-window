@@ -1,5 +1,5 @@
 const { parseResults } = require('./search');
-const { closeBlockedDialogIfPresent, waitForNetfunnelIfPresent } = require('./browser');
+const { closeBlockedDialogIfPresent, dumpBlockedState, waitForNetfunnelIfPresent } = require('./browser');
 const selectors = require('./selectors');
 
 class PollBlockedError extends Error {}
@@ -79,7 +79,10 @@ async function checkBlockedOrExpired(page) {
     }
   }
 
-  if (state.blocked) throw new PollBlockedError('폴링 중 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  if (state.blocked) {
+    await dumpBlockedState(page, 'poll');
+    throw new PollBlockedError('폴링 중 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  }
   if (state.loginRequired || page.url().includes('/ticket/login')) {
     throw new SessionExpiredError('세션이 만료되어 재로그인이 필요합니다.');
   }

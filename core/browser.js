@@ -84,18 +84,93 @@ async function closePopupIfPresent(page) {
 // 보인다. 그래서 blockedTextPattern이 감지돼도 바로 포기하지 말고 이 함수로 한 번 닫아본 뒤
 // 재확인해야 한다 (core/search.js/core/login.js 양쪽에서 사용). 버튼이 없으면 조용히 false를
 // 반환 — 진짜 차단일 수도 있다는 뜻.
-async function closeBlockedDialogIfPresent(page) {
-  const { blockedDialogConfirmButton } = require('./selectors');
-  try {
-    const btn = page.locator(blockedDialogConfirmButton).first();
-    if (await btn.isVisible({ timeout: 2000 })) {
-      await btn.click();
+//
+// 2026-12-07 보강: 12/5 사이트 개편 이후 Windows에서 팝업 문구가 "자동화된 요청으로 감지되어
+// 차단되었습니다"로 바뀌었고, 예전 방식(DOM 전체의 첫 번째 "확인" 버튼 + isVisible)으로는 닫지
+// 못하고 바로 차단 에러로 끝나는 사례가 생겼다. 원인 후보: (1) .first()가 다른 곳의 숨은 "확인"
+// 버튼을 고름, (2) isVisible()은 timeout 옵션을 무시하고 즉시 판정함, (3) 한 번만 시도함.
+// 그래서 보이는 "확인" 버튼만 대상으로, 그중 CODE 문구를 포함한 팝업 안의 버튼을 우선 고르고,
+// 버튼이 보일 때까지 잠깐 기다리며, 닫은 뒤에도 문구가 남아 있으면 몇 번 더 시도한다.
+async function closeBlockedDialogIfPresent(page, { attempts = 3, waitMs = 2000 } = {}) {
+  const { blockedDialogConfirmButton, blockedTextPattern } = require('./selectors');
+  const { logEvent } = require('./logger');
+  const isBlocked = () =>
+    page.evaluate((pattern) => new RegExp(pattern).test(document.body.innerText), blockedTextPattern.source).catch(() => false);
+
+  let clicked = false;
+  for (let i = 1; i <= attempts; i += 1) {
+    const btn = await findBlockedDialogButton(page, blockedDialogConfirmButton, blockedTextPattern.source, waitMs);
+    if (!btn) break; // 보이는 "확인" 버튼이 없다. 진짜 차단일 가능성
+    try {
+      await btn.click({ timeout: 2000 });
+      clicked = true;
+    } catch (e) {
+      logEvent(`[blocked] "확인" 클릭 실패(${i}/${attempts}): ${e.message.split('\n')[0]}`);
+      continue;
+    }
+    // 팝업이 닫히고 문구가 사라질 때까지 잠깐 기다린다. 다시 뜨면 다음 시도에서 또 닫는다.
+    const start = Date.now();
+    while (Date.now() - start < 1500 && (await isBlocked())) {
+      await page.waitForTimeout(200);
+    }
+    if (!(await isBlocked())) {
+      logEvent(`[blocked] 안내 메시지 팝업 닫음 (${i}번째 시도, url=${page.url()})`);
       return true;
     }
-  } catch (e) {
-    // 버튼이 없으면 그냥 넘어간다 — 진짜 차단일 가능성
   }
-  return false;
+  return clicked;
+}
+
+// 화면에 보이는 "확인" 버튼 중 CODE 문구가 들어 있는 팝업 안의 것을 고른다. 그런 버튼이 없으면
+// 보이는 "확인" 버튼 중 첫 번째로 폴백한다. waitMs 동안 버튼이 나타나길 기다린다.
+async function findBlockedDialogButton(page, buttonSelector, patternSrc, waitMs) {
+  const visible = page.locator(`${buttonSelector}:visible`);
+  const start = Date.now();
+  do {
+    const count = await visible.count().catch(() => 0);
+    for (let i = 0; i < count; i += 1) {
+      const candidate = visible.nth(i);
+      const inDialog = await candidate
+        .evaluate((el, src) => {
+          const re = new RegExp(src);
+          for (let node = el.parentElement, depth = 0; node && depth < 8; node = node.parentElement, depth += 1) {
+            if (re.test(node.innerText || '')) return true;
+          }
+          return false;
+        }, patternSrc)
+        .catch(() => false);
+      if (inDialog) return candidate;
+    }
+    if (count > 0) return visible.first();
+    await page.waitForTimeout(200);
+  } while (Date.now() - start < waitMs);
+  return null;
+}
+
+// 차단으로 최종 판정됐을 때 원인 분석용으로 화면 상태를 로그 폴더에 남긴다: 화면 텍스트 앞부분,
+// 보이는 버튼 목록, 스크린샷. Windows에서만 재현되는 문제라 다음 실패 때 바로 원인을 보기 위함.
+async function dumpBlockedState(page, stage) {
+  try {
+    const { logError, logFile } = require('./logger');
+    const info = await page
+      .evaluate(() => ({
+        text: document.body.innerText.slice(0, 500),
+        buttons: [...document.querySelectorAll('button')]
+          .filter((b) => b.offsetParent !== null)
+          .map((b) => b.innerText.trim())
+          .filter(Boolean)
+          .slice(0, 40),
+      }))
+      .catch((e) => ({ text: `ERR ${e.message}`, buttons: [] }));
+    logError(
+      `[blocked] ${stage} 단계 차단 진단 url=${page.url()} 보이는버튼=${JSON.stringify(info.buttons)} 본문앞부분=${JSON.stringify(info.text)}`
+    );
+    const png = path.join(path.dirname(logFile), `blocked-${stage}-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
+    await page.screenshot({ path: png }).catch(() => {});
+    logError(`[blocked] 스크린샷 저장: ${png}`);
+  } catch (e) {
+    // 진단 실패가 본 에러를 가리면 안 된다
+  }
 }
 
 // 사용자가 매크로가 띄운 Chrome 창을 직접(X 버튼 등으로) 닫으면, 그 다음 page.reload()/
@@ -141,6 +216,7 @@ module.exports = {
   launchBrowser,
   closePopupIfPresent,
   closeBlockedDialogIfPresent,
+  dumpBlockedState,
   isBrowserClosedError,
   waitForNetfunnelIfPresent,
   ChromeNotFoundError,

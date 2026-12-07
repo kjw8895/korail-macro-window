@@ -1,5 +1,5 @@
 const selectors = require('./selectors');
-const { closeBlockedDialogIfPresent, waitForNetfunnelIfPresent } = require('./browser');
+const { closeBlockedDialogIfPresent, dumpBlockedState, waitForNetfunnelIfPresent } = require('./browser');
 
 async function selectStation(page, which, name) {
   const trigger = which === 'start' ? selectors.stationStartTrigger : selectors.stationEndTrigger;
@@ -80,7 +80,10 @@ async function submitSearch(page) {
     }
   }
 
-  if (blocked) throw new Error('조회 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  if (blocked) {
+    await dumpBlockedState(page, 'search');
+    throw new Error('조회 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  }
 
   // 범위를 KTX 계열(KTX/KTX-산천/KTX-청룡)로 좁힌다 — 무궁화/새마을/ITX-청춘은 좌석 구성이
   // 달라 파싱 규칙이 복잡해진다. :text-is()는 "/" 포함 텍스트에서 안 맞아서 hasText를 쓴다.

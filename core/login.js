@@ -1,4 +1,4 @@
-const { closePopupIfPresent, closeBlockedDialogIfPresent, waitForNetfunnelIfPresent } = require('./browser');
+const { closePopupIfPresent, closeBlockedDialogIfPresent, dumpBlockedState, waitForNetfunnelIfPresent } = require('./browser');
 const selectors = require('./selectors');
 
 class LoginBlockedError extends Error {}
@@ -64,7 +64,10 @@ async function login(page, { id, pw }) {
     }
   }
 
-  if (state.blocked) throw new LoginBlockedError('로그인 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  if (state.blocked) {
+    await dumpBlockedState(page, 'login');
+    throw new LoginBlockedError('로그인 단계에서 안티매크로 차단(CODE:-8003류)에 걸렸습니다.');
+  }
   if (state.loggedIn) return;
   if (state.hasError) throw new LoginFailedError('로그인 실패 — 아이디/비밀번호를 확인하세요.');
 
