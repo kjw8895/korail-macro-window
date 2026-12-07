@@ -1,6 +1,6 @@
 {
   "name": "korail-macro-window",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "KTX 취소표 감시·선점 도구 — Windows exe 버전 (korail-macro의 포팅)",
   "main": "main.js",

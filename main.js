@@ -1,6 +1,6 @@
 // 실제 앱 진입점 (Phase 3, Phase 5에서 자격증명/Chrome 미설치 처리 추가). Phase 0 전용이었던
 // 스파이크 부트스트랩을 대체한다 — scripts/spike/electron-chrome-launch.js 자체는 기록용으로 남겨둔다.
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('node:path');
 
 function createWindow() {
@@ -134,6 +134,13 @@ app.whenReady().then(() => {
   // win.close()가 'closed' 이벤트를 발생시켜 진행 중이던 browser.close()도 기존 로직
   // (closedByWindow)으로 그대로 처리된다.
   ipcMain.on('app:quit', () => app.quit());
+
+  // "로그 폴더 열기" 버튼 (2026-12-07). 비개발자 테스터가 에러 후 로그 파일과 차단 진단
+  // 스크린샷(core/browser.js의 dumpBlockedState)을 직접 찾지 않고 탐색기로 바로 열 수 있게 한다.
+  ipcMain.on('app:open-logs', () => {
+    const { logFile } = require('./core/logger');
+    shell.openPath(path.dirname(logFile));
+  });
 });
 
 app.on('window-all-closed', () => {

@@ -35,4 +35,7 @@ contextBridge.exposeInMainWorld('korailAPI', {
 
   // "앱 종료" 버튼 (2026-11-10) — 창의 X 버튼으로 닫는 것과 동일하게 app.quit()을 부른다.
   quitApp: () => ipcRenderer.send('app:quit'),
+
+  // "로그 폴더 열기" 버튼 (2026-12-07). 로그 폴더를 Windows 탐색기로 연다.
+  openLogs: () => ipcRenderer.send('app:open-logs'),
 });

@@ -130,15 +130,22 @@ const sectionIds = ['credentials-section', 'route-form', 'results-section', 'sea
 
 window.korailAPI.onAppEnded(() => {
   document.getElementById('retry-button').hidden = false;
+  document.getElementById('open-logs-button').hidden = false;
   // 사이클이 끝나면(성공/실패/중단 무관) 폴링도 끝난 것 — 제어 버튼은 더 이상 의미 없으니 치운다.
   document.getElementById('poll-control-section').hidden = true;
 });
 
 document.getElementById('retry-button').addEventListener('click', () => {
   document.getElementById('retry-button').hidden = true;
+  document.getElementById('open-logs-button').hidden = true;
   sectionIds.forEach((id) => { document.getElementById(id).hidden = true; });
   appendLog('--- 다시 시작 ---', false);
   window.korailAPI.retryApp();
+});
+
+// --- 로그 폴더 열기 --- 에러 후 테스터가 로그 파일/차단 스크린샷을 찾아 보낼 수 있게 (2026-12-07).
+document.getElementById('open-logs-button').addEventListener('click', () => {
+  window.korailAPI.openLogs();
 });
 
 // --- 앱 종료 --- 창의 X 버튼으로 닫는 것과 동일하게 동작한다 (2026-11-10).
