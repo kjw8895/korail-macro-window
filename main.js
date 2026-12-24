@@ -22,7 +22,7 @@ function createWindow() {
 // "다시 시작" 버튼을 띄운다 (아래 startCycle).
 async function runApp(win) {
   const { launchBrowser, ChromeNotFoundError, isBrowserClosedError } = require('./core/browser');
-  const { login, LoginBlockedError, LoginFailedError } = require('./core/login');
+  const { login, LoginBlockedError, LoginFailedError, LoginCommError } = require('./core/login');
   const { runInteractiveSearch } = require('./flows/searchFlow');
   const { runPollFlow } = require('./flows/pollFlow');
   const { createElectronAdapter, askCredentials } = require('./ui/electron/adapter');
@@ -59,6 +59,8 @@ async function runApp(win) {
         adapter.reportError('[login] 브라우저 창이 닫혀서 중단되었습니다.');
       } else if (err instanceof LoginBlockedError) {
         adapter.reportError(`[login] 안티매크로 차단: ${err.message}`);
+      } else if (err instanceof LoginCommError) {
+        adapter.reportError(`[login] 서버 통신 오류: ${err.message}`);
       } else if (err instanceof LoginFailedError) {
         adapter.reportError(`[login] 자격증명 오류: ${err.message}`);
       } else {
