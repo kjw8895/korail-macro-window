@@ -3,9 +3,11 @@
 // notifyUrgent는 UI별로 달라질 게 없는 OS 레벨 알림이라 UIAdapter에 넣지 않고 core/notify를
 // 그대로 쓴다 (SPEC.md 4절 — 어댑터가 추상화해야 하는 건 "입력 수집과 진행상황 보고"뿐).
 const { pollUntilAvailable, PollController, PollBlockedError, SessionExpiredError, TrainNotFoundError } = require('../core/poll');
-const { reserveSeat, SeatNoLongerAvailableError, ReservationFlowError } = require('../core/reserve');
+const { reserveSeat, SeatSoldOutError, SeatNoLongerAvailableError, ReservationFlowError } = require('../core/reserve');
 const { notifyUrgent } = require('../core/notify');
 const { isBrowserClosedError } = require('../core/browser');
+
+const MAX_POLL_MS = 6 * 60 * 60 * 1000; // 6시간 (core/poll.js 기본값과 동일)
 
 // seatLabel이 undefined면 "상관없음"(ANY) — 일반실/특실 중 먼저 뚫리는 쪽을 잡는다.
 function findAvailableSeat(train, seatLabel) {
@@ -35,6 +37,10 @@ async function tryReserve(page, train, seat, adapter) {
     });
     return { train, seat, reservation };
   } catch (err) {
+    if (err instanceof SeatSoldOutError) {
+      adapter.reportStatus(`[reserve] ${err.message} 감시를 계속합니다.`);
+      return { train, seat, reservation: null, soldOut: true };
+    }
     let msg;
     if (isBrowserClosedError(err)) {
       msg = '브라우저 창이 닫혀서 중단되었습니다.';
@@ -60,7 +66,8 @@ async function runPollFlow(page, selectedTrain, adapter) {
   const current = findAvailableSeat(selectedTrain, seatLabel);
   if (current) {
     adapter.reportStatus(`이미 예약 가능합니다: ${current.label} ${current.price}`);
-    return tryReserve(page, selectedTrain, current, adapter);
+    const outcome = await tryReserve(page, selectedTrain, current, adapter);
+    if (!outcome.soldOut) return outcome;
   }
 
   const jitterSec = await adapter.askJitterSeconds();
@@ -76,26 +83,37 @@ async function runPollFlow(page, selectedTrain, adapter) {
   }
 
   try {
-    const result = await pollUntilAvailable(
-      page,
-      { trainNumber: selectedTrain.trainNumber, seatLabel },
-      {
-        jitterSec,
-        controller,
-        onAttempt: ({ attempt, status, seat, renderMs }) => {
-          if (status === 'found') {
-            adapter.reportStatus(`[poll] #${attempt} (렌더링 ${renderMs}ms) 좌석 발견: ${seat.label} ${seat.price}`);
-          } else {
-            adapter.reportStatus(`[poll] #${attempt} (렌더링 ${renderMs}ms) 대기 중 (아직 매진)`);
-          }
-        },
+    // 좌석을 찾았는데 예매 직전에 다른 사람이 먼저 잡으면("잔여석없음") 끝내지 않고 감시로
+    // 돌아간다 (2026-12-24). 최대 실행 시간은 다시 돌아가도 처음 시작한 때부터 센다.
+    const deadline = Date.now() + MAX_POLL_MS;
+    let attemptCount = 0;
+    for (;;) {
+      const result = await pollUntilAvailable(
+        page,
+        { trainNumber: selectedTrain.trainNumber, seatLabel },
+        {
+          jitterSec,
+          controller,
+          maxDurationMs: deadline - Date.now(),
+          onAttempt: ({ status, seat, renderMs }) => {
+            attemptCount += 1;
+            if (status === 'found') {
+              adapter.reportStatus(`[poll] #${attemptCount} (렌더링 ${renderMs}ms) 좌석 발견: ${seat.label} ${seat.price}`);
+            } else {
+              adapter.reportStatus(`[poll] #${attemptCount} (렌더링 ${renderMs}ms) 대기 중 (아직 매진)`);
+            }
+          },
+        }
+      );
+      if (result.cancelled) {
+        adapter.reportStatus('[poll] 열차 조회 화면으로 돌아갑니다.');
+        return { cancelled: true };
       }
-    );
-    if (result.cancelled) {
-      adapter.reportStatus('[poll] 열차 조회 화면으로 돌아갑니다.');
-      return { cancelled: true };
+      const outcome = await tryReserve(page, result.train, result.seat, adapter);
+      if (!outcome.soldOut) return outcome;
+      // pollUntilAvailable은 좌석을 찾으면 간격 대기 없이 반환하므로, 바로 새로고침하지 않게 여기서 쉰다.
+      await page.waitForTimeout(1000 + Math.random() * jitterSec * 1000);
     }
-    return tryReserve(page, result.train, result.seat, adapter);
   } catch (err) {
     let msg;
     if (isBrowserClosedError(err)) {

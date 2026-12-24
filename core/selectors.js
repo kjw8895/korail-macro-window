@@ -26,6 +26,7 @@ module.exports = {
   ktxFilterButtonText: 'KTX/KTX-산천',
   blockedTextPattern: /CODE\s*:\s*-?\d+|매크로, 개발자도구/,
   blockedDialogConfirmButton: 'button:has-text("확인")',
+  soldOutTextPattern: /잔여석\s*없/, // "예매" 클릭 후 안내 모달 "잔여석없음" (2026-12-24 실측)
   // "통신 중 에러가 발생하였습니다. 잠시 후 다시 이용바랍니다." 안내 팝업 (2026-12-24 실측, 로그인 제출 직후)
   commErrorTextPattern: /통신 중 에러|잠시 후 다시 이용/,
   loginErrorTextPattern: /비밀번호|일치하지|확인해|잠금|오류/,

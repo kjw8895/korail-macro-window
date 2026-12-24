@@ -40,7 +40,7 @@ async function runInteractiveSearch(page, adapter) {
   }
 
   const selected = trains[idx];
-  adapter.reportStatus(`선택됨: ${selected.trainType} ${selected.trainNumber} (${selected.timeRange})`);
+  adapter.reportStatus(`선택됨: ${selected.trainType} ${selected.trainNumber} ${selected.timeRange}`);
   return selected;
 }
 

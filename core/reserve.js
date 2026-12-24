@@ -2,6 +2,8 @@ const selectors = require('./selectors');
 const { logEvent } = require('./logger');
 
 class SeatNoLongerAvailableError extends Error {}
+// 사이트가 "잔여석없음"이라고 답한 경우. 다른 사람이 먼저 잡은 것뿐이라 호출부가 감시를 이어가도 된다.
+class SeatSoldOutError extends SeatNoLongerAvailableError {}
 class ReservationFlowError extends Error {}
 
 // 열차에 따라 좌석 클릭/"예매" 클릭 시 사이트 자체 "이용안내" 모달이 뜬다 — 예: "서대구정차하는
@@ -9,13 +11,14 @@ class ReservationFlowError extends Error {}
 // DOM 모달이라 page.on('dialog')로 안 잡히고, 안 닫으면 오버레이가 "예매" 버튼 클릭을 가로채거나
 // 예매 진행이 멈춰서 예외로 종료됐다. 단순 안내라 "확인"을 눌러 닫고 그대로 진행한다.
 // 리스트 화면의 "OO 확인" 같은 다른 버튼을 누르지 않도록 텍스트가 정확히 "확인"인 보이는 버튼만 본다.
-// 보이는 "확인" 버튼이 없으면 null, 닫았으면 모달 본문(로그용)을 반환한다.
-// 좌석 선점 경쟁 중이라 본문 읽기를 기다렸다가 클릭하지 않는다 — 같은 연결로 순서대로 실행되므로
-// 본문 읽기 요청을 먼저 보내놓고 바로 클릭한다.
+// 보이는 "확인" 버튼이 없으면 null, 닫았으면 모달 본문(로그용)을 반환한다. 본문이 "잔여석없음"이면
+// 더 기다리거나 다시 눌러도 소용없으므로 닫은 뒤 바로 SeatSoldOutError를 던진다.
+// 반드시 본문을 다 읽은 뒤에 클릭한다. 예전처럼 동시에 보내면 모달이 먼저 닫혀 "잔여석없음"을 놓칠 수
+// 있다 (2026-12-24 모의 테스트에서 확인). 읽는 데는 수 ms라 선점 경쟁에 영향이 없다.
 async function confirmInfoModalIfPresent(page) {
   const btn = page.locator('button:text-is("확인"):visible').first();
   if ((await btn.count()) === 0) return null;
-  const textPromise = btn
+  const text = await btn
     .evaluate((el) => {
       let node = el;
       for (let i = 0; i < 6 && node.parentElement; i += 1) {
@@ -23,11 +26,13 @@ async function confirmInfoModalIfPresent(page) {
         if ((node.innerText || '').trim().length > 10) break;
       }
       return (node.innerText || '').replace(/\s+/g, ' ').trim();
-    })
+    }, null, { timeout: 1000 })
     .catch(() => '');
   await btn.click({ timeout: 3000 }).catch(() => {});
-  const text = await textPromise;
   logEvent(`[reserve] 안내 모달 확인 클릭: ${text.slice(0, 200)}`);
+  if (selectors.soldOutTextPattern.test(text)) {
+    throw new SeatSoldOutError('다른 사람이 먼저 예매했습니다 (사이트 안내: 잔여석없음).');
+  }
   return text || '(내용 없음)';
 }
 
@@ -131,7 +136,9 @@ async function reserveSeat(page, { trainNumber, seatLabel }) {
     if (!reached && !dialogMessage) {
       if ((await page.locator(`${selectors.reserveTrayButton}:visible`).count()) > 0) {
         logEvent('[reserve] 상세 페이지로 안 넘어가서 "예매" 버튼을 한 번 더 누릅니다.');
-        await clickReserveButton(page).catch(() => {});
+        await clickReserveButton(page).catch((err) => {
+          if (err instanceof SeatSoldOutError) throw err;
+        });
         reached = await waitForReservationDetail(page, () => dialogMessage);
       }
     }
@@ -168,4 +175,4 @@ async function reserveSeat(page, { trainNumber, seatLabel }) {
   }
 }
 
-module.exports = { reserveSeat, SeatNoLongerAvailableError, ReservationFlowError };
+module.exports = { reserveSeat, SeatSoldOutError, SeatNoLongerAvailableError, ReservationFlowError };
