@@ -21,8 +21,21 @@ async function selectStation(page, which, name) {
   await result.click();
 }
 
-// 최초 로드 시 캘린더에 보통 당월 포함 3개월 정도만 렌더링된다.
-// 그보다 먼 날짜는 "Next" 네비게이션이 필요한데 아직 미구현 — 필요해지면 추가할 것.
+// 달력은 한 달씩 넘기는 슬라이더다. DOM에는 3개월이 다 있지만, 화면 밖 달의 날짜에는 예매 가능
+// 여부와 무관하게 전부 aria-disabled="true"가 붙는다 (2026-12-24 실측). 그래서 aria-disabled로
+// 날짜를 거르기 전에 먼저 그 달을 화면에 띄워야 한다.
+async function showMonth(page, monthBlock, monthStr) {
+  const isShown = () => monthBlock.first().evaluate((el) => !!el.closest('.slick-slide.slick-active'));
+  for (let i = 0; i < 4; i += 1) {
+    if (await isShown()) return;
+    await page.locator(selectors.calendarNextButton).first().click({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(800); // 넘어가는 애니메이션
+  }
+  if (!(await isShown())) throw new Error(`날짜 선택 실패: 달력을 "${monthStr}"로 넘기지 못했습니다.`);
+}
+
+// 실제로 선택된 시각을 반환한다. 오늘 날짜에서 이미 지난 시각은 사이트가 막아두므로, 고를 수 있는
+// 가장 이른 시각으로 대신한다 ("11시 이후"를 13시에 찾으면 "13시 이후"와 결과가 같다).
 async function setDateTime(page, { year, month, day, hour }) {
   await page.locator(selectors.dateTrigger).click();
   await page.waitForTimeout(500);
@@ -32,6 +45,7 @@ async function setDateTime(page, { year, month, day, hour }) {
   if ((await monthBlock.count()) === 0) {
     throw new Error(`날짜 선택 실패: "${monthStr}" 달력 블록이 화면에 없습니다 (최대 약 3개월 앞까지만 지원).`);
   }
+  await showMonth(page, monthBlock, monthStr);
 
   // 예매 오픈 전 날짜는 aria-disabled="true"라 눌리지 않는다 (probe/60, 2026-12-05). 걸러내지 않으면
   // 아래 click()이 30초 시간 초과로 끝나므로, 미리 빼서 count() === 0 안내로 보낸다.
@@ -44,13 +58,20 @@ async function setDateTime(page, { year, month, day, hour }) {
   await dayLoc.first().click();
   await page.waitForTimeout(300);
 
-  const hourStr = `${String(hour).padStart(2, '0')}시`;
-  const dialog = page.locator('[role="dialog"]');
-  await dialog.locator('li').filter({ hasText: hourStr }).first().click();
+  const selectableHours = await page.locator(selectors.hourItem).evaluateAll((items) =>
+    items.filter((li) => li.querySelector('a')).map((li) => parseInt(li.textContent, 10))
+  );
+  const selectedHour = selectableHours.find((h) => h >= hour);
+  if (selectedHour === undefined) {
+    throw new Error(`날짜 선택 실패: ${monthStr} ${day}일 ${hour}시 이후로 선택할 수 있는 시각이 없습니다.`);
+  }
+  const hourStr = `${String(selectedHour).padStart(2, '0')}시`;
+  await page.locator(selectors.hourItem).filter({ hasText: hourStr }).first().click();
   await page.waitForTimeout(300);
 
   await page.locator(selectors.dateApplyButton).click();
   await page.waitForTimeout(500);
+  return selectedHour;
 }
 
 async function submitSearch(page) {
@@ -108,7 +129,14 @@ async function parseResults(page) {
         const trainType = trainTypeEl ? trainTypeEl.textContent.trim() : null;
         const trainNumber = row.querySelector('.num')?.textContent.trim() || null;
         const routeSpans = [...row.querySelectorAll('h3.txt_bk span')].map((s) => s.textContent.trim());
-        const [from, to, timeRange] = routeSpans;
+        let [from, to, timeRange] = routeSpans;
+        // 시각이 따로 없고 "서울(13:49)", "부산(16:25)"처럼 역 이름에 붙어 나오는 화면도 있다
+        // (2026-12-24, 창이 작을 때 사용자 제보). 이 경우 "(13:49~16:25)" 형식으로 맞춘다.
+        if (!timeRange) {
+          const [dep, arr] = [from, to].map((v) => (v || '').match(/^(.*?)\s*\((\d{1,2}:\d{2})\)$/));
+          if (dep && arr) [from, to, timeRange] = [dep[1], arr[1], `(${dep[2]}~${arr[2]})`];
+          else timeRange = '';
+        }
         const duration = row.querySelector('.s_txt')?.textContent.replace('소요시간:', '').trim() || null;
         const seats = [...row.querySelectorAll('.price_box')].map((box, i) => {
           const label = box.querySelector('.txt_ch')?.textContent.trim() || seatLabels[i] || `좌석${i + 1}`;

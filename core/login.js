@@ -31,22 +31,30 @@ async function selectLoginTab(page, kind) {
   await page.waitForTimeout(500);
 }
 
+// 화면에 보이는 글자(innerText)가 아니라 DOM 존재 여부로 본다. 창 폭이 1024px 이하면 사이트가 헤더를
+// display:none으로 숨겨서 "로그아웃" 글자가 innerText에 안 잡히고, 로그인에 성공해도 판별에 실패했다.
+async function isLoggedIn(page) {
+  return page
+    .evaluate((marker) => document.querySelector(marker) !== null, selectors.loggedInMarker)
+    .catch(() => false);
+}
+
 async function checkLoginState(page) {
   return page.evaluate(
-    ({ blockedSrc, errorSrc, commSrc, markerText }) => {
+    ({ blockedSrc, errorSrc, commSrc, loggedInMarker }) => {
       const text = document.body.innerText;
       return {
         blocked: new RegExp(blockedSrc).test(text),
         commError: new RegExp(commSrc).test(text),
         hasError: new RegExp(errorSrc).test(text.slice(0, 2000)),
-        loggedIn: text.includes(markerText),
+        loggedIn: document.querySelector(loggedInMarker) !== null,
       };
     },
     {
       blockedSrc: selectors.blockedTextPattern.source,
       errorSrc: selectors.loginErrorTextPattern.source,
       commSrc: selectors.commErrorTextPattern.source,
-      markerText: selectors.loggedInMarkerText,
+      loggedInMarker: selectors.loggedInMarker,
     }
   );
 }
@@ -60,10 +68,7 @@ async function login(page, { id, pw }) {
   // 이미 로그인된 세션으로 /ticket/login에 들어오면 로그인 폼 자체가 없거나(다른 페이지로
   // 리다이렉트) "동시 로그인" 안내처럼 세 가지 판정 패턴 어디에도 안 걸리는 화면이 뜰 수
   // 있다 — 폼을 채우기 전에 먼저 "이미 로그인됨" 마커부터 확인해서 그 경우 바로 성공 처리한다.
-  const alreadyLoggedIn = await page
-    .evaluate((markerText) => document.body.innerText.includes(markerText), selectors.loggedInMarkerText)
-    .catch(() => false);
-  if (alreadyLoggedIn) return;
+  if (await isLoggedIn(page)) return;
 
   const loginId = classifyLoginId(id);
   await selectLoginTab(page, loginId.kind);
@@ -132,10 +137,7 @@ async function login(page, { id, pw }) {
   // 케이스: 로그인 폼 제출은 정상 처리됐는데 그 직후 화면이 세 패턴 중 어디에도 안 걸림).
   await page.goto('https://www.korail.com/ticket/main', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(1000);
-  const loggedInAfterRecheck = await page
-    .evaluate((markerText) => document.body.innerText.includes(markerText), selectors.loggedInMarkerText)
-    .catch(() => false);
-  if (loggedInAfterRecheck) return;
+  if (await isLoggedIn(page)) return;
 
   throw new Error('로그인 결과를 판별할 수 없습니다 — 페이지 구조가 바뀌었을 수 있습니다.');
 }

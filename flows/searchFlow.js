@@ -17,7 +17,10 @@ async function runInteractiveSearch(page, adapter) {
   await page.waitForTimeout(300);
   await selectStation(page, 'end', to);
   await page.waitForTimeout(300);
-  await setDateTime(page, { year, month, day, hour });
+  const selectedHour = await setDateTime(page, { year, month, day, hour });
+  if (selectedHour !== hour) {
+    adapter.reportStatus(`${hour}시는 이미 지나서 ${selectedHour}시 이후 열차를 조회합니다.`);
+  }
 
   await submitSearch(page);
   const trains = await parseResults(page);
